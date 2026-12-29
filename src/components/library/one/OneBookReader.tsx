@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ElasticSlider, NotchSlider } from '../../ui/interactions.tsx';
+import { ElasticSlider, NotchSlider, oneToast } from '../../ui/interactions.tsx';
 import {
   ArrowLeft,
   Bookmark,
@@ -8,8 +8,11 @@ import {
   ChevronLeft,
   ChevronRight,
   Highlighter,
+  Layers,
   ListTree,
   Loader2,
+  Maximize2,
+  Minimize2,
   NotebookPen,
   Pause,
   Play,
@@ -86,6 +89,7 @@ import {
   type ReaderPage,
 } from './readerCore.ts';
 import {
+  findTextMatchRanges,
   isEpubBook,
   isPdfBook,
   resolveLibraryLocale,
@@ -105,10 +109,11 @@ import { PdfReader2 } from './PdfReader2.tsx';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import { EpubNativeFallback } from './EpubNativeFallback.tsx';
 import { FoliateReader } from './FoliateReader.tsx';
-import { AiReadingAssistant } from './AiReadingAssistant.tsx';
+import { AiReadingAssistant, buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
 import { WholeBookStudyStudioModal } from './WholeBookStudyStudioModal.tsx';
 import { ReaderChrome } from './ReaderChrome.tsx';
 import { InstantWordCard } from './InstantWordCard.tsx';
+import { oneCoreBus } from '../../../core/unifiedCore.ts';
 import { extractWordAtPoint } from './wordTapUtils.ts';
 import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
 import { createReaderLocationRecord } from './engine/location.ts';
@@ -183,6 +188,122 @@ const HIGHLIGHT_TINTS: Record<'yellow' | 'green' | 'blue' | 'pink', { bg: string
   blue: { bg: 'rgba(128, 174, 219, 0.28)', dot: '#5B8EC2' },
   pink: { bg: 'rgba(224, 152, 166, 0.30)', dot: '#C96D80' },
 };
+
+const BILINGUAL_CACHE_KEY = 'one-lib-bilingual-v1';
+const BILINGUAL_CACHE_MAX = 500;
+
+function hashBilingualText(text: string): string {
+  let h = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    h = ((h << 5) + h) ^ text.charCodeAt(i);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function readBilingualCache(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(BILINGUAL_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeBilingualCacheEntry(key: string, value: string): void {
+  if (typeof window === 'undefined' || !value.trim()) return;
+  try {
+    const store = readBilingualCache();
+    store[key] = value;
+    const keys = Object.keys(store);
+    if (keys.length > BILINGUAL_CACHE_MAX) {
+      const overflow = keys.length - BILINGUAL_CACHE_MAX;
+      for (let i = 0; i < overflow; i += 1) delete store[keys[i]];
+    }
+    window.localStorage.setItem(BILINGUAL_CACHE_KEY, JSON.stringify(store));
+  } catch {}
+}
+
+async function fetchInterlinearTranslation(params: {
+  text: string;
+  bookTitle: string;
+  targetLang: 'zh' | 'en' | 'ar';
+  signal: AbortSignal;
+  onDelta?: (partial: string) => void;
+}): Promise<string> {
+  const clean = params.text.trim().slice(0, 1400);
+  if (!clean) return '';
+
+  // Primary: fast SSE endpoint used by SentenceTranslatePopover
+  try {
+    const res = await fetch('/api/library/ai/translate-sentence-stream', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      signal: params.signal,
+      body: JSON.stringify({
+        text: clean,
+        bookTitle: params.bookTitle,
+        targetLang: params.targetLang,
+      }),
+    });
+    if (res.ok && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let acc = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const frames = buffer.split('\n\n');
+        buffer = frames.pop() || '';
+        for (const frame of frames) {
+          const line = frame.trim();
+          if (!line.startsWith('data:')) continue;
+          try {
+            const evt = JSON.parse(line.slice(5).trim());
+            if (typeof evt?.delta === 'string' && evt.delta) {
+              acc += evt.delta;
+              params.onDelta?.(acc);
+            }
+            if (evt?.done && typeof evt?.text === 'string' && evt.text) {
+              acc = evt.text;
+              params.onDelta?.(acc);
+            }
+          } catch {}
+        }
+      }
+      if (acc.trim()) return acc.trim();
+    }
+  } catch (err: any) {
+    if (err?.name === 'AbortError') return '';
+  }
+
+  // Fallback: structured JSON translation endpoint
+  try {
+    const targetName = params.targetLang === 'en' ? 'English' : params.targetLang === 'ar' ? 'Arabic' : 'Chinese';
+    const res = await fetch('/api/ai/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      signal: params.signal,
+      body: JSON.stringify({
+        text: clean,
+        targetLang: targetName,
+        explanationLang: params.targetLang,
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.success && typeof data.translation === 'string' && data.translation.trim()) {
+      params.onDelta?.(data.translation.trim());
+      return data.translation.trim();
+    }
+  } catch {}
+  return '';
+}
 
 function mapPresetToTheme(preset?: string, appleTheme?: string): ReaderThemeKey {
   return normalizeAppleTheme(appleTheme, preset);
@@ -338,7 +459,24 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const [showAppearance, setShowAppearance] = useState<boolean>(false);
   const [drawerTab, setDrawerTab] = useState<DrawerTab | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [activeSearchHighlight, setActiveSearchHighlight] = useState<string>('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearchJumpRef = useRef<{ chapterIndex: number; segIndex: number } | null>(null);
   const [copiedPosition, setCopiedPosition] = useState<boolean>(false);
+
+  // Zen Focus Mode (Cmd+\ / Ctrl+\) & Interlinear Bilingual Reading Mode (双语对照)
+  const [zenMode, setZenMode] = useState<boolean>(false);
+  const [zenHintVisible, setZenHintVisible] = useState<boolean>(false);
+  const [bilingualMode, setBilingualMode] = useState<boolean>(false);
+  const [bilingualMap, setBilingualMap] = useState<Record<string, string>>(() => readBilingualCache());
+  const [bilingualLoadingKeys, setBilingualLoadingKeys] = useState<Set<string>>(() => new Set());
+  const bilingualInFlightRef = useRef<Set<string>>(new Set());
+
+  // Interactive highlight <mark> popover state
+  const [activeHighlightPopover, setActiveHighlightPopover] = useState<{
+    annotation: BookAnnotation;
+    noteDraft: string;
+  } | null>(null);
 
   // Annotations (bookmarks, highlights, notes)
   const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => {
@@ -816,6 +954,109 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
   const safePageIndex = Math.min(Math.max(0, currentPageInChapter), Math.max(0, chapterPages.length - 1));
   const activePage = chapterPages[safePageIndex];
 
+  // Resolve pending search-hit exact page jump after chapter switch or pagination update
+  useEffect(() => {
+    const pending = pendingSearchJumpRef.current;
+    if (!pending || pending.chapterIndex !== currentChapterIndex) return;
+    if (layoutMode === 'paged') {
+      if (chapterPages.length === 0) return;
+      const exactPage = chapterPages.findIndex((page) =>
+        page.blocks.some((blk) => blk.segIndex === pending.segIndex)
+      );
+      pendingSearchJumpRef.current = null;
+      if (exactPage >= 0) setCurrentPageInChapter(exactPage);
+    } else {
+      pendingSearchJumpRef.current = null;
+      window.requestAnimationFrame(() => {
+        const el = scrollRef.current?.querySelector(`[data-seg-index="${pending.segIndex}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    }
+  }, [chapterPages, currentChapterIndex, layoutMode]);
+
+  // Interlinear Bilingual Reading target language & paragraph translation pipeline
+  const bilingualTargetLang: 'zh' | 'en' | 'ar' = useMemo(() => {
+    const isBookChinese = /[\u4E00-\u9FFF]/.test(sampleText) && !bookRtl;
+    if (locale === 'zh') return isBookChinese ? 'en' : 'zh';
+    if (locale === 'en') return !isBookChinese && !bookRtl ? 'zh' : 'en';
+    return bookRtl ? 'zh' : 'ar';
+  }, [bookRtl, locale, sampleText]);
+
+  const getBilingualCacheKey = useCallback(
+    (rawText: string) => {
+      const normalized = stripFigureTokensForSpeech(rawText).replace(/\s+/g, ' ').trim();
+      return `${book.id}:${bilingualTargetLang}:${hashBilingualText(normalized)}:${normalized.length}`;
+    },
+    [bilingualTargetLang, book.id]
+  );
+
+  const translateParagraphInterlinear = useCallback(
+    async (rawText: string, signal: AbortSignal) => {
+      const clean = stripFigureTokensForSpeech(rawText).replace(/\s+/g, ' ').trim();
+      if (clean.length < 4) return;
+      const key = getBilingualCacheKey(clean);
+      if (bilingualMap[key] || bilingualInFlightRef.current.has(key)) return;
+      const persisted = readBilingualCache()[key];
+      if (persisted) {
+        setBilingualMap((prev) => (prev[key] ? prev : { ...prev, [key]: persisted }));
+        return;
+      }
+      bilingualInFlightRef.current.add(key);
+      setBilingualLoadingKeys((prev) => new Set(prev).add(key));
+      try {
+        const finalTranslation = await fetchInterlinearTranslation({
+          text: clean,
+          bookTitle: book.title,
+          targetLang: bilingualTargetLang,
+          signal,
+          onDelta: (partial) => {
+            if (!signal.aborted && partial.trim()) {
+              setBilingualMap((prev) => ({ ...prev, [key]: partial }));
+            }
+          },
+        });
+        if (!signal.aborted && finalTranslation) {
+          writeBilingualCacheEntry(key, finalTranslation);
+          setBilingualMap((prev) => ({ ...prev, [key]: finalTranslation }));
+        }
+      } finally {
+        bilingualInFlightRef.current.delete(key);
+        setBilingualLoadingKeys((prev) => {
+          if (!prev.has(key)) return prev;
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+      }
+    },
+    [bilingualMap, bilingualTargetLang, book.title, getBilingualCacheKey]
+  );
+
+  useEffect(() => {
+    if (!bilingualMode || loadingContent || (isPdfBook(book) && pdfMode === 'pdf')) return;
+    const rawTexts =
+      layoutMode === 'paged'
+        ? (activePage?.blocks || []).map((b) => b.text)
+        : currentChapterSegments.slice(0, 14).map((s) => s.text);
+    const pendingTexts = rawTexts
+      .map((t) => stripFigureTokensForSpeech(t).replace(/\s+/g, ' ').trim())
+      .filter((t) => t.length >= 4 && !parseEpubFigureToken(t));
+    if (pendingTexts.length === 0) return;
+
+    const controller = new AbortController();
+    let idx = 0;
+    const worker = async () => {
+      while (!controller.signal.aborted && idx < pendingTexts.length) {
+        const nextText = pendingTexts[idx++];
+        await translateParagraphInterlinear(nextText, controller.signal);
+      }
+    };
+    void Promise.all([worker(), worker()]);
+    return () => {
+      controller.abort();
+    };
+  }, [activePage, bilingualMode, book, currentChapterSegments, layoutMode, loadingContent, pdfMode, translateParagraphInterlinear]);
+
   // Quietly prewarm vocabulary for each visible text page. The batched helper
   // skips cached terms, deduplicates concurrent requests and never blocks turns.
   const prefetchedVisiblePageKeysRef = useRef<Set<string>>(new Set());
@@ -1174,21 +1415,59 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     return () => document.body.removeEventListener('one-reading-engine-command', handleEngineCommand);
   }, [goToChapter, outline, readerAdapterDefinition?.id, turnNext, turnPrev]);
 
-  // Keyboard shortcuts (RTL-mirrored arrows + Space / PageUp / PageDown)
+  // Keyboard shortcuts (Cmd+F search, Cmd+\ Zen Focus, RTL-mirrored arrows + Space / PageUp / PageDown)
   useEffect(() => {
     if (pdfMode === 'pdf' && isPdfBook(book)) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setZenMode(false);
+        setShowAppearance(false);
+        setDrawerTab('search');
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }, 30);
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+        e.preventDefault();
+        setZenMode((prev) => {
+          const next = !prev;
+          if (next) {
+            setChromeVisible(false);
+            setDrawerTab(null);
+            setShowAppearance(false);
+            setActiveHighlightPopover(null);
+            setZenHintVisible(true);
+          }
+          return next;
+        });
+        return;
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        if (e.key === 'Escape') (e.target as HTMLElement).blur();
+        return;
+      }
       if (e.key === 'Escape') {
         if (aiOpen) setAiOpen(false);
+        else if (activeHighlightPopover) setActiveHighlightPopover(null);
         else if (tappedWord) setTappedWord(null);
         else if (drawerTab) setDrawerTab(null);
         else if (showAppearance) setShowAppearance(false);
         else if (selectionState) setSelectionState(null);
+        else if (zenMode) setZenMode(false);
         else if (chromeVisible) setChromeVisible(false);
       } else if (e.key === '/') {
         e.preventDefault();
+        setZenMode(false);
         setDrawerTab('search');
+        window.setTimeout(() => searchInputRef.current?.focus(), 30);
       } else if (layoutMode === 'paged' && e.key === 'ArrowRight') {
         if (bookRtl) turnPrev();
         else turnNext();
@@ -1205,7 +1484,16 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aiOpen, book, bookRtl, chromeVisible, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, tappedWord, turnNext, turnPrev]);
+  }, [activeHighlightPopover, aiOpen, book, bookRtl, chromeVisible, drawerTab, layoutMode, pdfMode, selectionState, showAppearance, tappedWord, turnNext, turnPrev, zenMode]);
+
+  useEffect(() => {
+    if (!zenMode) {
+      setZenHintVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setZenHintVisible(false), 2600);
+    return () => window.clearTimeout(timer);
+  }, [zenMode, zenHintVisible]);
 
   // Stop TTS on unmount
   useEffect(() => {
@@ -1548,7 +1836,78 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         });
       } catch {}
     },
-    [book.id, onAnnotationsChange]
+    [book.id, book.ownerId, onAnnotationsChange]
+  );
+
+  const updateExistingAnnotation = useCallback(
+    async (ann: BookAnnotation, patch: { color?: BookAnnotation['color']; note?: string }) => {
+      const updated: BookAnnotation = {
+        ...ann,
+        ...(patch.color !== undefined ? { color: patch.color } : {}),
+        ...(patch.note !== undefined ? { note: patch.note } : {}),
+      };
+      saveLocalAnnotation(book.id, updated, book.ownerId || 'shared');
+      setAnnotations((prev) => {
+        const next = prev.map((a) => (a.id === updated.id ? updated : a));
+        onAnnotationsChange?.(next);
+        return next;
+      });
+      try {
+        await fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({
+            id: updated.id,
+            chapterId: updated.chapterId,
+            selectedText: updated.selectedText,
+            note: updated.note,
+            aiExplanation: updated.aiExplanation,
+            color: updated.color,
+            kind: updated.kind,
+            pageIndex: updated.pageIndex,
+            readerLocation: updated.readerLocation,
+            quoteContext: updated.quoteContext,
+          }),
+        });
+      } catch {}
+    },
+    [book.id, book.ownerId, onAnnotationsChange]
+  );
+
+  const createFlashcardFromText = useCallback(
+    (rawText: string, noteOrMeaning?: string) => {
+      const cleaned = rawText.replace(/\s+/g, ' ').trim().slice(0, 140);
+      if (!cleaned) return;
+      const meaning = (noteOrMeaning || '').trim().slice(0, 420);
+      oneCoreBus.emit('one:vocab:captured', {
+        word: cleaned,
+        meaning: meaning || undefined,
+        sourceModule: 'library',
+        sourceId: book.id,
+      });
+      oneToast(
+        locale === 'en'
+          ? `Flashcard created: ${cleaned.slice(0, 32)}`
+          : locale === 'ar'
+            ? `تمت إضافة بطاقة: ${cleaned.slice(0, 32)}`
+            : `已制卡加入待复习：${cleaned.slice(0, 24)}`
+      );
+      const payload = buildLanguageCenterVocabPayload({
+        word: cleaned,
+        bookTitle: book.title,
+        bookLanguage: containsArabic(cleaned) ? 'ar' : book.language,
+        context: rawText.trim().slice(0, 360),
+        definition: meaning || cleaned,
+      });
+      void fetch('/api/language-intel/vocabulary/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    },
+    [book.id, book.language, book.title, locale]
   );
 
   // Bookmark current location toggle
@@ -1616,9 +1975,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
     if (ok) setOfflineCached(true);
   };
 
-  // Highlight lookup map for current chapter
+  // Highlight lookup map for current chapter (all highlights + notes with selectedText)
   const chapterHighlights = useMemo(
-    () => annotations.filter((a) => a.kind === 'highlight' && a.chapterId === currentChapterId),
+    () =>
+      annotations.filter(
+        (a) => (a.kind === 'highlight' || (a.kind === 'note' && Boolean(a.selectedText))) && a.chapterId === currentChapterId
+      ),
     [annotations, currentChapterId]
   );
 
@@ -1635,18 +1997,159 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           {run.text}
         </bdi>
       ));
-    const matching = chapterHighlights.find((h) => h.selectedText && display.includes(h.selectedText));
-    if (!matching) return renderBidiSafe(display, 'prose');
-    const idx = display.indexOf(matching.selectedText);
-    const tint = HIGHLIGHT_TINTS[(matching.color as keyof typeof HIGHLIGHT_TINTS) || 'yellow'] || HIGHLIGHT_TINTS.yellow;
+
+    type SpanItem =
+      | { kind: 'highlight'; start: number; end: number; annotation: BookAnnotation }
+      | { kind: 'search'; start: number; end: number };
+
+    const rawSpans: SpanItem[] = [];
+
+    // 1. Collect ALL matching highlights in this paragraph (multi-highlight per paragraph!)
+    for (const h of chapterHighlights) {
+      const needle = (h.selectedText || '').trim();
+      if (needle.length < 2) continue;
+      const needleNorm = containsArabic(needle) ? normalizeArabicProse(needle) : needle;
+      let searchPos = 0;
+      while (searchPos < display.length) {
+        const idx = display.indexOf(needleNorm, searchPos);
+        if (idx < 0) break;
+        rawSpans.push({ kind: 'highlight', start: idx, end: idx + needleNorm.length, annotation: h });
+        searchPos = idx + needleNorm.length;
+      }
+    }
+
+    // 2. Collect Arabic-diacritics-insensitive search query highlights when active
+    if (activeSearchHighlight.trim().length > 0) {
+      const searchRanges = findTextMatchRanges(display, activeSearchHighlight);
+      for (const r of searchRanges) {
+        rawSpans.push({ kind: 'search', start: r.start, end: r.end });
+      }
+    }
+
+    if (rawSpans.length === 0) return renderBidiSafe(display, 'prose');
+
+    // Sort by start offset; prefer search hits visually on exact ties, otherwise longer highlight spans first
+    rawSpans.sort((a, b) => {
+      if (a.start !== b.start) return a.start - b.start;
+      if (a.kind !== b.kind) return a.kind === 'highlight' ? -1 : 1;
+      return b.end - a.end;
+    });
+
+    // Resolve overlaps cleanly into non-overlapping ordered segments
+    const resolved: SpanItem[] = [];
+    let cursor = 0;
+    for (const span of rawSpans) {
+      if (span.start < cursor) continue;
+      resolved.push(span);
+      cursor = span.end;
+    }
+
+    const parts: React.ReactNode[] = [];
+    let pos = 0;
+    resolved.forEach((span, i) => {
+      if (span.start > pos) {
+        parts.push(
+          <React.Fragment key={`t-${i}`}>
+            {renderBidiSafe(display.slice(pos, span.start), `p-${i}`)}
+          </React.Fragment>
+        );
+      }
+      const slice = display.slice(span.start, span.end);
+      if (span.kind === 'search') {
+        parts.push(
+          <mark
+            key={`s-${i}`}
+            style={{
+              backgroundColor: 'rgba(155, 91, 46, 0.28)',
+              color: 'inherit',
+              borderRadius: '3px',
+              padding: '0 2px',
+              boxShadow: 'inset 0 -2px 0 rgba(155, 91, 46, 0.72)',
+            }}
+          >
+            {renderBidiSafe(slice, `sh-${i}`)}
+          </mark>
+        );
+      } else {
+        const ann = span.annotation;
+        const tint = HIGHLIGHT_TINTS[(ann.color as keyof typeof HIGHLIGHT_TINTS) || 'yellow'] || HIGHLIGHT_TINTS.yellow;
+        parts.push(
+          <mark
+            key={`h-${ann.id}-${i}`}
+            role="button"
+            tabIndex={-1}
+            title={ann.note || (locale === 'en' ? 'Click to edit highlight' : locale === 'ar' ? 'انقر لتعديل التظليل' : '点击编辑划线或制卡')}
+            onClick={(e) => {
+              e.stopPropagation();
+              setTappedWord(null);
+              setSelectionState(null);
+              setActiveHighlightPopover({ annotation: ann, noteDraft: ann.note || '' });
+            }}
+            style={{
+              backgroundColor: tint.bg,
+              color: 'inherit',
+              borderRadius: '3px',
+              padding: '0 2px',
+              cursor: 'pointer',
+              borderBottom: ann.note ? `1.5px dotted ${tint.dot}` : undefined,
+            }}
+          >
+            {renderBidiSafe(slice, `hl-${i}`)}
+          </mark>
+        );
+      }
+      pos = span.end;
+    });
+    if (pos < display.length) {
+      parts.push(
+        <React.Fragment key="t-end">
+          {renderBidiSafe(display.slice(pos), 'p-end')}
+        </React.Fragment>
+      );
+    }
+    return <>{parts}</>;
+  };
+
+  const renderInterlinearTranslationBlock = (rawText: string) => {
+    if (!bilingualMode) return null;
+    const clean = stripFigureTokensForSpeech(rawText).replace(/\s+/g, ' ').trim();
+    if (clean.length < 4 || parseEpubFigureToken(rawText)) return null;
+    const key = getBilingualCacheKey(clean);
+    const translated = bilingualMap[key];
+    const isLoading = bilingualLoadingKeys.has(key);
+    const targetIsRtl = bilingualTargetLang === 'ar';
     return (
-      <>
-        {renderBidiSafe(display.slice(0, idx), 'prose-before')}
-        <mark style={{ backgroundColor: tint.bg, color: 'inherit', borderRadius: '3px', padding: '0 2px' }}>
-          {renderBidiSafe(display.slice(idx, idx + matching.selectedText.length), 'prose-highlight')}
-        </mark>
-        {renderBidiSafe(display.slice(idx + matching.selectedText.length), 'prose-after')}
-      </>
+      <div
+        dir={targetIsRtl ? 'rtl' : 'ltr'}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (!translated && !isLoading) {
+            const ctrl = new AbortController();
+            void translateParagraphInterlinear(clean, ctrl.signal);
+          }
+        }}
+        className="mt-2 mb-1 ps-3 py-1 border-s-2 text-[0.86em] leading-[1.72] transition-opacity"
+        style={{
+          borderColor: 'rgba(155, 91, 46, 0.36)',
+          color: THEME_STYLES[themeKey].muted,
+          fontFamily: targetIsRtl
+            ? '"Amiri", "Noto Naskh Arabic", serif'
+            : READER_UI_SANS_FONT,
+        }}
+      >
+        {translated ? (
+          <span>{translated}</span>
+        ) : isLoading ? (
+          <span className="inline-flex items-center gap-1.5 text-[12px] opacity-65">
+            <Loader2 className="w-3 h-3 animate-spin" />
+            {locale === 'en' ? 'Translating…' : locale === 'ar' ? 'جارٍ الترجمة…' : '译文生成中…'}
+          </span>
+        ) : (
+          <span className="text-[12px] opacity-55 cursor-pointer hover:opacity-90">
+            {locale === 'en' ? 'Tap to translate paragraph' : locale === 'ar' ? 'انقر لترجمة الفقرة' : '点击翻译本段'}
+          </span>
+        )}
+      </div>
     );
   };
 
@@ -1673,7 +2176,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           pdfUrl={pdfSourceUrl}
           locale={locale}
           fontCss={effectiveFontCss}
-          initialTheme={THEME_STYLES[themeKey].isDark ? 'night' : (themeKey === 'paper' || themeKey === 'calm' ? 'paper' : 'day')}
+          initialTheme={themeKey}
           initialPage={resolvedInitialPageNumber}
           hasTextFallback={hasRealTextFallback}
           onSwitchToTextView={() => setPdfMode('text')}
@@ -1876,6 +2379,7 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
       <ReaderChrome
         title={book.title}
         visible={controlsActive}
+        zenMode={zenMode}
         dark={tStyle.isDark}
         surfaceColor={tStyle.bg}
         progress={currentPct}
@@ -1888,7 +2392,50 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         onBack={onClose}
         onBookmark={toggleCurrentBookmark}
         locale={locale}
+        topTrailingActions={
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setBilingualMode((v) => !v);
+            }}
+            aria-pressed={bilingualMode}
+            title={locale === 'en' ? 'Toggle Interlinear Bilingual Reading' : locale === 'ar' ? 'تبديل القراءة ثنائية اللغة' : '开启/关闭双语对照阅读'}
+            className={`one-reader-chrome__pill ${bilingualMode ? 'is-active' : ''}`}
+          >
+            <Languages size={14} strokeWidth={1.9} />
+            <span>{locale === 'en' ? 'Bilingual' : locale === 'ar' ? 'ثنائي اللغة' : '双语'}</span>
+          </button>
+        }
         actions={[
+          {
+            id: 'bilingual',
+            label: locale === 'en' ? 'Interlinear Bilingual' : locale === 'ar' ? 'القراءة ثنائية اللغة' : '双语对照阅读',
+            description: locale === 'en' ? 'Inline translation below paragraphs (cached)' : locale === 'ar' ? 'ترجمة فورية تحت كل فقرة' : '段下实时对照译文 · 本地缓存秒开',
+            icon: Languages,
+            active: bilingualMode,
+            onSelect: () => setBilingualMode((v) => !v),
+          },
+          {
+            id: 'zen-focus',
+            label: zenMode
+              ? (locale === 'en' ? 'Exit Zen Focus' : locale === 'ar' ? 'إنهاء وضع التركيز' : '退出禅定专注')
+              : (locale === 'en' ? 'Zen Focus Mode (⌘\\)' : locale === 'ar' ? 'وضع التركيز الكامل' : '禅定专注模式 (⌘\\)'),
+            icon: zenMode ? Minimize2 : Maximize2,
+            active: zenMode,
+            onSelect: () => {
+              setZenMode((v) => {
+                const next = !v;
+                if (next) {
+                  setChromeVisible(false);
+                  setDrawerTab(null);
+                  setShowAppearance(false);
+                  setZenHintVisible(true);
+                }
+                return next;
+              });
+            },
+          },
           {
             id: 'contents',
             label: locale === 'en' ? 'Contents' : locale === 'ar' ? 'الفهرس' : '目录',
@@ -1897,9 +2444,12 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
           },
           {
             id: 'search',
-            label: locale === 'en' ? 'Search in book' : locale === 'ar' ? 'البحث داخل الكتاب' : '全文搜索',
+            label: locale === 'en' ? 'Search in book (⌘F)' : locale === 'ar' ? 'البحث داخل الكتاب' : '全文搜索 (⌘F)',
             icon: Search,
-            onSelect: () => setDrawerTab('search'),
+            onSelect: () => {
+              setDrawerTab('search');
+              window.setTimeout(() => searchInputRef.current?.focus(), 30);
+            },
           },
           {
             id: 'appearance',
@@ -2367,14 +2917,33 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
 
               {drawerTab === 'search' && (
                 <div className="space-y-3">
-                  <input
-                    type="search"
-                    autoFocus
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={locale === 'en' ? 'Search in this book…' : locale === 'ar' ? 'ابحث داخل الكتاب…' : '全书正文搜索…'}
-                    className="w-full px-3 py-2 rounded-lg text-[13px] bg-black/[0.05] dark:bg-white/[0.08] outline-none"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={searchInputRef}
+                      type="search"
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        if (!e.target.value.trim()) setActiveSearchHighlight('');
+                      }}
+                      placeholder={locale === 'en' ? 'Search in this book…' : locale === 'ar' ? 'ابحث داخل الكتاب…' : '全书正文搜索（支持阿语去标音）…'}
+                      className="flex-1 px-3 py-2 rounded-lg text-[13px] bg-black/[0.05] dark:bg-white/[0.08] outline-none"
+                    />
+                    {activeSearchHighlight && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setActiveSearchHighlight('');
+                        }}
+                        title={locale === 'en' ? 'Clear highlight' : '清除高亮'}
+                        className="px-2 py-2 rounded-lg text-[11.5px] opacity-70 hover:opacity-100"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                   {searchQuery.trim() && searchResults.length === 0 && (
                     <p className="py-6 text-center text-[12.5px] opacity-60">
                       {locale === 'en' ? 'No matches in loaded chapters.' : locale === 'ar' ? 'لا توجد نتائج مطابقة.' : '未找到匹配段落。'}
@@ -2388,7 +2957,23 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                         dir={bookRtl ? 'rtl' : 'ltr'}
                         onClick={() => {
                           pushJumpHistory();
-                          void goToChapter(hit.chapterIndex, 0);
+                          setActiveSearchHighlight(searchQuery.trim());
+                          if (hit.chapterIndex === currentChapterIndex) {
+                            if (layoutMode === 'paged') {
+                              const exactPage = chapterPages.findIndex((p) =>
+                                p.blocks.some((b) => b.segIndex === hit.segIndex)
+                              );
+                              setCurrentPageInChapter(exactPage >= 0 ? exactPage : 0);
+                            } else {
+                              window.requestAnimationFrame(() => {
+                                const el = scrollRef.current?.querySelector(`[data-seg-index="${hit.segIndex}"]`);
+                                el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                              });
+                            }
+                          } else {
+                            pendingSearchJumpRef.current = { chapterIndex: hit.chapterIndex, segIndex: hit.segIndex };
+                            void goToChapter(hit.chapterIndex, 0);
+                          }
                           if (window.innerWidth < 1024) setDrawerTab(null);
                         }}
                         className="w-full text-start p-2.5 rounded-lg hover:bg-black/5 text-[12.5px]"
@@ -2627,6 +3212,14 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               setTappedWord(null);
               return;
             }
+            if (activeHighlightPopover) {
+              setActiveHighlightPopover(null);
+              return;
+            }
+            if (zenMode) {
+              setZenHintVisible(true);
+              return;
+            }
             // Tap screen center -> smoothly toggle all floating liquid-glass reader controls
             setChromeVisible((v) => !v);
           }}
@@ -2719,36 +3312,38 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                         (ttsActiveSnippet.length >= 6 &&
                           blk.text.includes(ttsActiveSnippet.slice(0, Math.min(24, ttsActiveSnippet.length)))));
                     return (
-                      <p
-                        key={`${blk.segIndex}_${i}`}
-                        dir={createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
-                        lang={book.language || undefined}
-                        style={(() => {
-                          const profile = createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
-                          return {
-                            textAlign: profile.textAlign,
-                            textAlignLast: 'start' as const,
-                            textJustify: profile.textJustify,
-                            textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
-                            lineHeight: profile.lineHeight,
-                            letterSpacing: profile.letterSpacing,
-                            unicodeBidi: 'plaintext' as const,
-                            ...(spokenMatch
-                              ? {
-                                  backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
-                                  boxShadow: tStyle.isDark
-                                    ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
-                                    : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
-                                }
-                              : {}),
-                          };
-                        })()}
-                        className={`text-pretty rounded-xl transition-all duration-500 ${
-                          spokenMatch ? 'px-3 py-1.5 -mx-3' : ''
-                        }`}
-                      >
-                        {renderProseWithHighlights(blk.text)}
-                      </p>
+                      <div key={`${blk.segIndex}_${i}`} data-seg-index={blk.segIndex}>
+                        <p
+                          dir={createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
+                          lang={book.language || undefined}
+                          style={(() => {
+                            const profile = createTypographyProfile({ text: blk.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
+                            return {
+                              textAlign: profile.textAlign,
+                              textAlignLast: 'start' as const,
+                              textJustify: profile.textJustify,
+                              textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
+                              lineHeight: profile.lineHeight,
+                              letterSpacing: profile.letterSpacing,
+                              unicodeBidi: 'plaintext' as const,
+                              ...(spokenMatch
+                                ? {
+                                    backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
+                                    boxShadow: tStyle.isDark
+                                      ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
+                                      : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
+                                  }
+                                : {}),
+                            };
+                          })()}
+                          className={`text-pretty rounded-xl transition-all duration-500 ${
+                            spokenMatch ? 'px-3 py-1.5 -mx-3' : ''
+                          }`}
+                        >
+                          {renderProseWithHighlights(blk.text)}
+                        </p>
+                        {renderInterlinearTranslationBlock(blk.text)}
+                      </div>
                     );
                   })}
                 </div>
@@ -2815,34 +3410,36 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
                     }
                     const spokenMatch = (ttsPlaying || ttsLoading) && ttsActiveSegIndex === seg.index;
                     return (
-                      <p
-                        key={seg.id}
-                        className={`text-pretty rounded-xl transition-all duration-500 ${spokenMatch ? 'px-3 py-1.5 -mx-3' : ''}`}
-                        dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
-                        lang={book.language || undefined}
-                        style={(() => {
-                          const profile = createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
-                          return {
-                            textAlign: profile.textAlign,
-                            textAlignLast: 'start' as const,
-                            textJustify: profile.textJustify,
-                            textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
-                            lineHeight: profile.lineHeight,
-                            letterSpacing: profile.letterSpacing,
-                            unicodeBidi: 'plaintext' as const,
-                            ...(spokenMatch
-                              ? {
-                                  backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
-                                  boxShadow: tStyle.isDark
-                                    ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
-                                    : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
-                                }
-                              : {}),
-                          };
-                        })()}
-                      >
-                        {renderProseWithHighlights(seg.text)}
-                      </p>
+                      <div key={seg.id} data-seg-index={seg.index}>
+                        <p
+                          className={`text-pretty rounded-xl transition-all duration-500 ${spokenMatch ? 'px-3 py-1.5 -mx-3' : ''}`}
+                          dir={createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight }).direction}
+                          lang={book.language || undefined}
+                          style={(() => {
+                            const profile = createTypographyProfile({ text: seg.text, language: book.language, bookRtl, lineHeight: effectiveLineHeight });
+                            return {
+                              textAlign: profile.textAlign,
+                              textAlignLast: 'start' as const,
+                              textJustify: profile.textJustify,
+                              textIndent: profile.textIndent === 'none' ? 0 : profile.textIndent,
+                              lineHeight: profile.lineHeight,
+                              letterSpacing: profile.letterSpacing,
+                              unicodeBidi: 'plaintext' as const,
+                              ...(spokenMatch
+                                ? {
+                                    backgroundColor: tStyle.isDark ? 'rgba(214, 174, 118, 0.14)' : 'rgba(180, 128, 66, 0.10)',
+                                    boxShadow: tStyle.isDark
+                                      ? '0 0 24px rgba(214, 174, 118, 0.12), inset 2px 0 0 rgba(226, 186, 130, 0.55)'
+                                      : '0 0 20px rgba(180, 128, 66, 0.09), inset 2px 0 0 rgba(155, 91, 46, 0.45)',
+                                  }
+                                : {}),
+                            };
+                          })()}
+                        >
+                          {renderProseWithHighlights(seg.text)}
+                        </p>
+                        {renderInterlinearTranslationBlock(seg.text)}
+                      </div>
                     );
                   })}
                 </div>
@@ -2919,6 +3516,17 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
               >
                 <NotebookPen className="w-3.5 h-3.5" />
                 {locale === 'en' ? 'Note' : locale === 'ar' ? 'ملاحظة' : '批注'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  createFlashcardFromText(selectionState.text);
+                  setSelectionState(null);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-white/10 cursor-pointer"
+              >
+                <Layers className="w-3.5 h-3.5 text-[#E5B883]" />
+                {locale === 'en' ? 'Flashcard' : locale === 'ar' ? 'بطاقة' : '制卡'}
               </button>
               <button
                 type="button"
@@ -3143,12 +3751,142 @@ export const OneBookReader: React.FC<OneBookReaderProps> = ({
         </div>
       )}
 
-      {/* Floating circular scrubber bar when controls are visible */}
-      {/* Apple Books Jump-Back Capsule ("← 返回第 X 页") */}
-      {jumpHistory.length > 0 && (
+      {/* Zen Focus Mode subtle hover/tap exit hint */}
+      {zenMode && (
         <div
-          className={`fixed bottom-[calc(var(--one-reader-safe-bottom)_+_6rem)] left-1/2 -translate-x-1/2 z-[115] transition-all duration-200 ${
-            controlsActive || jumpHistory.length > 0 ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-2 pointer-events-none'
+          onMouseEnter={() => setZenHintVisible(true)}
+          className="fixed top-[calc(var(--one-reader-safe-top)_+_12px)] right-4 z-[160] p-2"
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setZenMode(false);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 h-8 rounded-full border text-[11.5px] font-medium transition-all duration-200 cursor-pointer ${
+              zenHintVisible ? 'opacity-90 translate-y-0' : 'opacity-0 hover:opacity-90 -translate-y-1'
+            }`}
+            style={{ backgroundColor: glassSurfaceBg, borderColor: glassBorder, color: tStyle.ink }}
+          >
+            <Minimize2 className="w-3.5 h-3.5 text-[#9B5B2E]" />
+            <span>{locale === 'en' ? 'Exit Zen (⌘\\)' : locale === 'ar' ? 'خروج من التركيز' : '退出专注 (⌘\\)'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Interactive Highlight <mark> Popover (Color / Edit Note / Make FSRS Flashcard / Delete) */}
+      {activeHighlightPopover && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_5rem)] left-1/2 -translate-x-1/2 z-[155] w-[calc(100%-24px)] max-w-[400px] rounded-xl border p-3.5 space-y-2.5 shadow-lg"
+          style={{ backgroundColor: tStyle.surface, borderColor: tStyle.border, color: tStyle.ink }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              {(['yellow', 'green', 'blue', 'pink'] as const).map((color) => {
+                const isSelected = (activeHighlightPopover.annotation.color || 'yellow') === color;
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    aria-label={`Change highlight to ${color}`}
+                    onClick={() => {
+                      const nextAnn = { ...activeHighlightPopover.annotation, color };
+                      setActiveHighlightPopover({ ...activeHighlightPopover, annotation: nextAnn });
+                      void updateExistingAnnotation(activeHighlightPopover.annotation, { color });
+                    }}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center transition-transform cursor-pointer ${
+                      isSelected ? 'ring-2 ring-[#9B5B2E] scale-110' : 'hover:scale-105'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full" style={{ backgroundColor: HIGHLIGHT_TINTS[color].dot }} />
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  createFlashcardFromText(
+                    activeHighlightPopover.annotation.selectedText,
+                    activeHighlightPopover.noteDraft || activeHighlightPopover.annotation.note
+                  );
+                  setActiveHighlightPopover(null);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg text-[11.5px] font-medium bg-[#9B5B2E] text-white hover:bg-[#864D26] cursor-pointer"
+              >
+                <Layers className="w-3 h-3" />
+                {locale === 'en' ? 'Flashcard' : locale === 'ar' ? 'بطاقة' : '制卡'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void removeAnnotation(activeHighlightPopover.annotation.id);
+                  setActiveHighlightPopover(null);
+                }}
+                aria-label="Delete highlight"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-[#A8382B] hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveHighlightPopover(null)}
+                aria-label="Close"
+                className="w-7 h-7 rounded-lg flex items-center justify-center opacity-65 hover:opacity-100 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+          <p className="text-[12px] italic opacity-75 line-clamp-2">
+            “{activeHighlightPopover.annotation.selectedText}”
+          </p>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={activeHighlightPopover.noteDraft}
+              onChange={(e) =>
+                setActiveHighlightPopover({ ...activeHighlightPopover, noteDraft: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  void updateExistingAnnotation(activeHighlightPopover.annotation, {
+                    note: activeHighlightPopover.noteDraft.trim(),
+                  });
+                  setActiveHighlightPopover(null);
+                }
+              }}
+              placeholder={locale === 'en' ? 'Add or edit note…' : locale === 'ar' ? 'أضف أو عدّل ملاحظة…' : '添加或编辑批注…'}
+              className="flex-1 px-2.5 py-1.5 rounded-lg text-[12.5px] bg-black/[0.05] dark:bg-white/[0.08] outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                void updateExistingAnnotation(activeHighlightPopover.annotation, {
+                  note: activeHighlightPopover.noteDraft.trim(),
+                });
+                oneToast(locale === 'en' ? 'Note saved' : locale === 'ar' ? 'تم حفظ الملاحظة' : '批注已保存');
+                setActiveHighlightPopover(null);
+              }}
+              className="px-3 py-1.5 rounded-lg text-[12px] font-medium bg-[#1E1D1B] text-white dark:bg-[#EAE6DF] dark:text-[#181715] cursor-pointer"
+            >
+              {locale === 'en' ? 'Save' : locale === 'ar' ? 'حفظ' : '保存'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Apple Books Jump-Back Capsule ("← 返回第 X 页") — positioned cleanly above TTS bar when active */}
+      {jumpHistory.length > 0 && !zenMode && !selectionState && !tappedWord && !activeHighlightPopover && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-[115] transition-all duration-200 ${
+            ttsBarOpen
+              ? 'bottom-[calc(var(--one-reader-safe-bottom)_+_9.75rem)]'
+              : 'bottom-[calc(var(--one-reader-safe-bottom)_+_5.25rem)]'
+          } ${
+            controlsActive ? 'opacity-100 translate-y-0' : 'opacity-80 hover:opacity-100 translate-y-0'
           }`}
         >
           <div

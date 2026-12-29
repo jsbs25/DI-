@@ -58,7 +58,19 @@ function CitationList({ citations, onOpenDoc }: { citations: Citation[]; onOpenD
               「{c.quote}」
             </blockquote>
             {onOpenDoc && (
-              <button type="button" onClick={() => onOpenDoc(c.docId)} className="mt-1 text-[11px] font-medium text-[var(--i2-brand)] underline-offset-2 hover:underline dark:text-[#C6CCD5]">
+              <button
+                type="button"
+                onClick={() =>
+                  onOpenDoc(c.docId, {
+                    chapterId: c.chapterId,
+                    chapterTitle: c.chapterTitle,
+                    page: c.page,
+                    quote: c.quote,
+                    charStart: c.charStart,
+                  })
+                }
+                className="mt-1 text-[11px] font-medium text-[var(--i2-brand)] underline-offset-2 hover:underline dark:text-[#C6CCD5]"
+              >
                 打开原书
               </button>
             )}

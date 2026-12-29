@@ -155,6 +155,34 @@ type IndexApp = {
   onClick: () => void;
 };
 
+const LiveHomeClock: React.FC<{ lang: Language; timezone: string }> = React.memo(({ lang, timezone }) => {
+  const [now, setNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const clock = useMemo(() => formatClockParts(now, lang, timezone), [now, lang, timezone]);
+  return (
+    <>
+      <div className="flex items-baseline justify-center gap-1.5 sm:gap-2">
+        <time
+          dateTime={now.toISOString()}
+          className="atelier-serif atelier-clock-numerals text-[clamp(3.35rem,11vw,5.05rem)] [@media(max-height:790px)]:text-[clamp(2.9rem,8.5vw,4.15rem)] font-normal leading-[0.98] tracking-[0.02em] text-[var(--ink-primary)]"
+        >
+          {clock.hhmm}
+        </time>
+        <span className="atelier-mono text-[clamp(0.95rem,2vw,1.2rem)] font-normal text-[var(--ink-archive)] tabular-nums">
+          :{clock.seconds}
+        </span>
+      </div>
+
+      <p className="mt-2 [@media(max-height:790px)]:mt-1.5 atelier-serif-zh text-[14px] sm:text-[15px] tracking-[0.05em] text-[var(--ink-stone)]">
+        {clock.dateLine}
+      </p>
+    </>
+  );
+});
+
 export const OneHome: React.FC<Props> = ({
   lang,
   currentUser,
@@ -165,7 +193,6 @@ export const OneHome: React.FC<Props> = ({
   const isEn = lang === 'en';
   const isAr = lang === 'ar';
 
-  const [now, setNow] = useState<Date>(() => new Date());
   const [geo, setGeo] = useState<GeoSnapshot>(DEFAULT_GEO);
   const [dueVocabCount, setDueVocabCount] = useState<number>(0);
   const [proverbIdx, setProverbIdx] = useState<number>(0);
@@ -198,11 +225,6 @@ export const OneHome: React.FC<Props> = ({
   const audioSpeechRef = useRef<SpeechSynthesisUtterance | null>(null);
   const commandBoxRef = useRef<HTMLDivElement | null>(null);
   const commandInputRef = useRef<HTMLInputElement | null>(null);
-
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
 
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
@@ -364,7 +386,6 @@ export const OneHome: React.FC<Props> = ({
     return raw.split('·')[0].trim().slice(0, 14);
   }, [geo.locationName, isEn]);
 
-  const clock = useMemo(() => formatClockParts(now, lang, geo.timezone), [now, lang, geo.timezone]);
   const WeatherIcon = useMemo(
     () => pickWeatherIcon(geo.conditionZh, geo.conditionEn),
     [geo.conditionZh, geo.conditionEn],
@@ -631,21 +652,7 @@ export const OneHome: React.FC<Props> = ({
           aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
           className="flex flex-col items-center text-center select-none"
         >
-          <div className="flex items-baseline justify-center gap-1.5 sm:gap-2">
-            <time
-              dateTime={now.toISOString()}
-              className="atelier-serif atelier-clock-numerals text-[clamp(3.35rem,11vw,5.05rem)] [@media(max-height:790px)]:text-[clamp(2.9rem,8.5vw,4.15rem)] font-normal leading-[0.98] tracking-[0.02em] text-[var(--ink-primary)]"
-            >
-              {clock.hhmm}
-            </time>
-            <span className="atelier-mono text-[clamp(0.95rem,2vw,1.2rem)] font-normal text-[var(--ink-archive)] tabular-nums">
-              :{clock.seconds}
-            </span>
-          </div>
-
-          <p className="mt-2 [@media(max-height:790px)]:mt-1.5 atelier-serif-zh text-[14px] sm:text-[15px] tracking-[0.05em] text-[var(--ink-stone)]">
-            {clock.dateLine}
-          </p>
+          <LiveHomeClock lang={lang} timezone={geo.timezone} />
 
           <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ink-stone)]">
             <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">

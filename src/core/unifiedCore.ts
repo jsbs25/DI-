@@ -195,11 +195,35 @@ export interface UnifiedContextSnapshot {
   observatory?: UnifiedObservatorySnapshot;
 }
 
+export interface CapturedVocabEntry {
+  id: string;
+  word: string;
+  meaning?: string;
+  root?: string;
+  dialect?: string;
+  sourceModule: OneModuleId;
+  sourceId?: string;
+  createdAt: string;
+  synced?: boolean;
+}
+
+export interface FloatingLiveCaptionState {
+  active: boolean;
+  isRecording: boolean;
+  sourceText: string;
+  translatedText: string;
+  sourceLang: string;
+  targetLang: string;
+  latencyMs?: number | null;
+  stability?: 'draft' | 'stable' | 'final';
+}
+
 export type OneCoreEventMap = {
   'one:vocab:captured': { word: string; meaning?: string; root?: string; dialect?: string; sourceModule: OneModuleId; sourceId?: string };
   'one:research:saved': { reportId: string; bookId: string; title: string };
   'one:reading:progress': { bookId: string; title: string; progress: number };
   'one:translation:segment': { sourceText: string; translatedText: string; sourceLang: string; targetLang: string; dialect?: string; firstPartialMs?: number };
+  'one:interpreter:live-caption': FloatingLiveCaptionState;
   'one:task:updated': { action: 'created' | 'updated' | 'deleted'; taskId: string };
   'one:media:state': MediaPlaybackState;
   'one:ai:task-state': AiTaskRecord;
@@ -208,12 +232,73 @@ export type OneCoreEventMap = {
   'one:navigate': { tab: string; targetId?: string };
 };
 
+const CAPTURED_VOCAB_STORAGE_KEY = 'one-v3-captured-vocab';
+const MAX_CAPTURED_VOCAB = 120;
+
+export function getCapturedVocabBuffer(): CapturedVocabEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CAPTURED_VOCAB_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function persistCapturedVocab(
+  payload: OneCoreEventMap['one:vocab:captured'],
+): CapturedVocabEntry | null {
+  const cleanWord = String(payload.word || '').trim();
+  if (!cleanWord) return null;
+  const entry: CapturedVocabEntry = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    word: cleanWord,
+    meaning: payload.meaning?.trim() || undefined,
+    root: payload.root?.trim() || undefined,
+    dialect: payload.dialect?.trim() || undefined,
+    sourceModule: payload.sourceModule,
+    sourceId: payload.sourceId,
+    createdAt: new Date().toISOString(),
+  };
+  if (typeof window !== 'undefined') {
+    try {
+      const existing = getCapturedVocabBuffer();
+      const filtered = existing.filter(
+        (item) => item.word.toLowerCase() !== cleanWord.toLowerCase(),
+      );
+      const next = [entry, ...filtered].slice(0, MAX_CAPTURED_VOCAB);
+      window.localStorage.setItem(CAPTURED_VOCAB_STORAGE_KEY, JSON.stringify(next));
+      window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  return entry;
+}
+
+export function removeCapturedVocabItem(wordOrId: string): CapturedVocabEntry[] {
+  if (typeof window === 'undefined') return [];
+  const next = getCapturedVocabBuffer().filter(
+    (item) => item.id !== wordOrId && item.word.toLowerCase() !== wordOrId.toLowerCase(),
+  );
+  try {
+    window.localStorage.setItem(CAPTURED_VOCAB_STORAGE_KEY, JSON.stringify(next));
+  } catch {}
+  return next;
+}
+
 type EventHandler<K extends keyof OneCoreEventMap> = (payload: OneCoreEventMap[K]) => void;
 
 class OneUnifiedEventBus {
   private listeners = new Map<keyof OneCoreEventMap, Set<EventHandler<any>>>();
 
   emit<K extends keyof OneCoreEventMap>(event: K, payload: OneCoreEventMap[K]): void {
+    // Persist cross-module vocab captures even when Language Center is unmounted
+    if (event === 'one:vocab:captured') {
+      persistCapturedVocab(payload as OneCoreEventMap['one:vocab:captured']);
+    }
     const handlers = this.listeners.get(event);
     if (handlers) {
       for (const fn of handlers) {

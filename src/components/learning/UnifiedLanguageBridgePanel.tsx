@@ -1,21 +1,42 @@
 /**
- * ONE 3.0 — Language Center Unified Root/Dialect Studio & Cross-Module Learning Bridge
+ * ONE 3.0 — Live Arabic Root & Morphology Lab + Cross-Module Learning Bridge
  * Combines:
+ *  - Interactive Live Arabic Morphology & Root Analyzer wired to POST /api/uli/analyze/arabic
+ *    with instant local fallback, Harakat (تشكيل) toggle, MSA ↔ Jordanian/Levantine parallel
+ *    normalization, homograph notes, audio playback, and 1-tap "存入 FSRS 词卡"
  *  - Arabic trilateral root & Form I–X verb conjugation explorer (MSA vs Jordanian/Levantine)
- *  - Personalized daily study plan computed from real FSRS due counts & authorized captures
- *  - Explicit user-authorized data sharing consent controls with Library & Real-Time Translation
+ *  - Personalized daily study plan & explicit cross-module data sharing consent controls
+ *  - Live cross-module captured vocabulary inbox hydrated from unifiedCore.getCapturedVocabBuffer()
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Check, Languages, Mic, ShieldCheck, Volume2 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  Languages,
+  Layers,
+  Loader2,
+  Mic,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Volume2,
+  X,
+} from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
   fetchUnifiedContext,
+  getCapturedVocabBuffer,
   oneCoreBus,
+  removeCapturedVocabItem,
   updateUnifiedConsent,
+  type CapturedVocabEntry,
   type UnifiedConsentSettings,
 } from '../../core/unifiedCore.ts';
+import type { UliAnalyzeArabicResponse, UliMorphemeItem } from '../../services/uli/client.ts';
+import { languageIntelApi, stripArabicHarakat } from './intel/api.ts';
+import { addCardToGlobalSrsDeck } from './SmartSrsFlashcards.tsx';
 
 interface RootPatternEntry {
   root: string;
@@ -135,29 +156,192 @@ const ARABIC_ROOT_BANK: RootPatternEntry[] = [
   },
 ];
 
-interface CapturedVocabItem {
-  word: string;
-  meaning?: string;
-  dialect?: string;
-  sourceModule: string;
-  capturedAt: string;
+const QUICK_ANALYZE_SAMPLES = [
+  { labelZh: '约旦口语 · 正在写笔记', labelEn: 'Jordanian · Writing notes', text: 'هَسَّا عَمْ بَكْتُب المُلَاحَظَات بِالمَكْتَبَة' },
+  { labelZh: '标准语 · 知识是光', labelEn: 'MSA · Knowledge is light', text: 'المَعْرِفَةُ نُورٌ يُضِيءُ الطَّرِيقَ لِلمُتَعَلِّمِينَ' },
+  { labelZh: '黎凡特 · 去大学', labelEn: 'Levantine · Going to university', text: 'مِشْ فَاهِم عَلَيْك، بَدِّي أَرُوح عَالجَامِعَة' },
+  { labelZh: '同形异义词 · كتب', labelEn: 'Homograph · كتب', text: 'كَتَبَ الكَاتِبُ كِتَابًا عَنِ الكُتُبِ' },
+];
+
+const LOCAL_COLLOQUIAL_MAP: Record<string, { msa: string; glossZh: string; dialect: string; root?: string }> = {
+  هسا: { msa: 'الآن', glossZh: '现在', dialect: 'jordanian' },
+  عم: { msa: 'جارٍ / حاليًا', glossZh: '正在（进行体标记）', dialect: 'levantine' },
+  مش: { msa: 'لَيْسَ / لَا', glossZh: '不 / 不是', dialect: 'levantine' },
+  بدي: { msa: 'أُرِيدُ', glossZh: '我想要', dialect: 'levantine', root: 'و-د-د' },
+  اروح: { msa: 'أَذْهَبُ', glossZh: '我去', dialect: 'levantine', root: 'ر-و-ح' },
+  عالجامعة: { msa: 'إِلَى الجَامِعَةِ', glossZh: '去大学', dialect: 'levantine', root: 'ج-م-ع' },
+  بالمكتبة: { msa: 'فِي المَكْتَبَةِ', glossZh: '在图书馆', dialect: 'levantine', root: 'ك-ت-ب' },
+  بكتب: { msa: 'أَكْتُبُ', glossZh: '我正在写', dialect: 'levantine', root: 'ك-ت-ب' },
+  شو: { msa: 'مَاذَا', glossZh: '什么', dialect: 'levantine' },
+  كيفك: { msa: 'كَيْفَ حَالُكَ', glossZh: '你好吗', dialect: 'levantine' },
+};
+
+const LOCAL_ROOT_HINTS: Record<
+  string,
+  {
+    root: string;
+    wazn: string;
+    pos: string;
+    g2p: string;
+    diacritized: string;
+    homographs?: Array<{ diacritized: string; glossZh: string; pos: string }>;
+  }
+> = {
+  كتب: {
+    root: 'ك-ت-ب',
+    wazn: 'فَعَلَ / فُعُل',
+    pos: 'verb/noun',
+    g2p: 'kataba / kutub',
+    diacritized: 'كَتَبَ',
+    homographs: [
+      { diacritized: 'كَتَبَ', glossZh: '写（过去式动词）', pos: 'verb' },
+      { diacritized: 'كُتُب', glossZh: '书籍（复数名词）', pos: 'noun' },
+      { diacritized: 'كُتِبَ', glossZh: '被写下（被动语态）', pos: 'verb' },
+    ],
+  },
+  كاتب: { root: 'ك-ت-ب', wazn: 'فَاعِل', pos: 'noun', g2p: 'kātib', diacritized: 'كَاتِب' },
+  كتاب: { root: 'ك-ت-ب', wazn: 'فِعَال', pos: 'noun', g2p: 'kitāb', diacritized: 'كِتَاب' },
+  كتابا: { root: 'ك-ت-ب', wazn: 'فِعَالًا', pos: 'noun', g2p: 'kitāban', diacritized: 'كِتَابًا' },
+  مكتبة: { root: 'ك-ت-ب', wazn: 'مَفْعَلَة', pos: 'noun', g2p: 'maktaba', diacritized: 'مَكْتَبَة' },
+  معرفة: { root: 'ع-ر-ف', wazn: 'مَفْعِلَة', pos: 'noun', g2p: 'maʿrifa', diacritized: 'مَعْرِفَة' },
+  متعلمين: { root: 'ع-ل-م', wazn: 'مُتَفَعِّلِين', pos: 'noun', g2p: 'mutaʿallimīn', diacritized: 'مُتَعَلِّمِين' },
+  فاهم: { root: 'ف-ه-م', wazn: 'فَاعِل', pos: 'participle', g2p: 'fāhim', diacritized: 'فَاهِم' },
+  ملاحظات: { root: 'ل-ح-ظ', wazn: 'مُفَاعَلَات', pos: 'noun', g2p: 'mulāḥaẓāt', diacritized: 'مُلَاحَظَات' },
+  جامعة: { root: 'ج-م-ع', wazn: 'فَاعِلَة', pos: 'noun', g2p: 'jāmiʿa', diacritized: 'جَامِعَة' },
+  نور: { root: 'ن-و-ر', wazn: 'فُعْل', pos: 'noun', g2p: 'nūr', diacritized: 'نُور' },
+  طريق: { root: 'ط-ر-ق', wazn: 'فَعِيل', pos: 'noun', g2p: 'ṭarīq', diacritized: 'طَرِيق' },
+  يضيء: { root: 'ض-و-أ', wazn: 'يُفْعِلُ', pos: 'verb', g2p: 'yuḍīʾu', diacritized: 'يُضِيءُ' },
+};
+
+function normalizeArToken(token: string): string {
+  return stripArabicHarakat(token)
+    .replace(/[^\u0600-\u06FF]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي');
 }
 
-const CAPTURED_STORAGE_KEY = 'one-v3-captured-vocab';
+function buildLocalFallbackAnalysis(text: string): UliAnalyzeArabicResponse {
+  const rawTokens = text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const replacements: UliAnalyzeArabicResponse['msaContrastive']['replacements'] = [];
+  const msaTokens: string[] = [];
+  const morphology: UliMorphemeItem[] = [];
+  const g2p: UliAnalyzeArabicResponse['g2p'] = [];
 
-function readCapturedVocab(): CapturedVocabItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(CAPTURED_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
+  for (const surface of rawTokens) {
+    const norm = normalizeArToken(surface);
+    const colloq = LOCAL_COLLOQUIAL_MAP[norm];
+    if (colloq) {
+      replacements.push({
+        colloquial: surface,
+        msa: colloq.msa,
+        chineseGloss: colloq.glossZh,
+        dialect: colloq.dialect,
+      });
+      msaTokens.push(colloq.msa);
+    } else {
+      msaTokens.push(surface);
+    }
+
+    const proclitics: string[] = [];
+    let stem = norm;
+    if (stem.startsWith('بال') && stem.length > 4) {
+      proclitics.push('بـ', 'الـ');
+      stem = stem.slice(3);
+    } else if (stem.startsWith('عال') && stem.length > 4) {
+      proclitics.push('عَـ (عَلَى)', 'الـ');
+      stem = stem.slice(3);
+    } else if (stem.startsWith('ال') && stem.length > 3) {
+      proclitics.push('الـ');
+      stem = stem.slice(2);
+    } else if (stem.startsWith('لل') && stem.length > 4) {
+      proclitics.push('لـ', 'الـ');
+      stem = stem.slice(2);
+    } else if (stem.startsWith('و') && stem.length > 4) {
+      proclitics.push('وَ');
+      stem = stem.slice(1);
+    }
+
+    const hint = LOCAL_ROOT_HINTS[stem] || LOCAL_ROOT_HINTS[norm];
+    const guessedConsonants = stem.replace(/[اويىة]/g, '');
+    const inferredRoot =
+      hint?.root ||
+      colloq?.root ||
+      (guessedConsonants.length >= 3
+        ? `${guessedConsonants[0]}-${guessedConsonants[1]}-${guessedConsonants[2]}`
+        : null);
+    const patternWazn = hint?.wazn || (proclitics.includes('الـ') ? 'الـ + اِسْم' : null);
+
+    morphology.push({
+      surface,
+      normalized: norm,
+      proclitics,
+      stem,
+      enclitics: [],
+      root: inferredRoot,
+      patternWazn,
+      pos: hint?.pos || (colloq ? 'dialectal' : 'token'),
+      msaEquivalent: colloq?.msa,
+      diacritizedHint: hint?.diacritized || surface,
+      g2pPhonetic: hint?.g2p || undefined,
+      homographCandidates: hint?.homographs,
+    });
+    g2p.push({
+      surface,
+      g2p: hint?.g2p || stem,
+      root: inferredRoot,
+      wazn: patternWazn,
+    });
   }
+
+  const hasDialect = replacements.length > 0;
+  return {
+    ok: true,
+    connectivityTierUsed: 'full_offline',
+    usir: {
+      id: `local-${Date.now()}`,
+      sourceText: text,
+      sourceLanguage: 'ar',
+      detectedDialect: hasDialect ? 'jordanian_levantine' : 'msa',
+      dialectConfidence: hasDialect ? 0.86 : 0.8,
+      codeSwitchedLanguages: [],
+      msaNormalizedText: msaTokens.join(' '),
+      negation: {
+        hasNegation: /مش|ما|لا|ليس/.test(stripArabicHarakat(text)),
+        isDoubleNegation: false,
+        effectivePolarity: /مش|ما|لا|ليس/.test(stripArabicHarakat(text)) ? 'negative' : 'affirmative',
+        markers: [],
+      },
+      conditional: { isConditional: false, markers: [] },
+      discourseIncomplete: false,
+      coreferenceLinks: [],
+      arabicMorphology: morphology,
+      uncertaintyScore: 0.15,
+      uncertaintyMarkers: [],
+      complexityScore: Math.min(1, rawTokens.length / 12),
+    },
+    msaContrastive: {
+      originalText: text,
+      msaNormalizedText: msaTokens.join(' '),
+      changed: hasDialect,
+      replacements,
+    },
+    g2p,
+  };
+}
+
+function sourceModuleLabel(mod: string, isZh: boolean): string {
+  if (mod === 'library') return isZh ? '图书馆' : 'Library';
+  if (mod === 'interpreter') return isZh ? '实时翻译' : 'Live Translation';
+  if (mod === 'arabic-learning') return isZh ? '语言中心' : 'Language Center';
+  return mod;
 }
 
 interface UnifiedLanguageBridgePanelProps {
   lang: Language;
+  showHarakat?: boolean;
   dueCount: number;
   reviewedToday: number;
   masteredCount: number;
@@ -168,6 +352,7 @@ interface UnifiedLanguageBridgePanelProps {
 
 export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProps> = ({
   lang,
+  showHarakat = true,
   dueCount,
   reviewedToday,
   masteredCount,
@@ -177,6 +362,16 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
 }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
+
+  // Live Arabic Morphology & Root Analyzer state
+  const [analyzerInput, setAnalyzerInput] = useState(QUICK_ANALYZE_SAMPLES[0].text);
+  const [localHarakat, setLocalHarakat] = useState(showHarakat);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [analysis, setAnalysis] = useState<UliAnalyzeArabicResponse | null>(null);
+  const [analysisSource, setAnalysisSource] = useState<'server' | 'fallback'>('server');
+  const [savedTokens, setSavedTokens] = useState<Record<string, boolean>>({});
+
+  // Root bank & consent & synced vocab state
   const [selectedRootIdx, setSelectedRootIdx] = useState(0);
   const [consent, setConsent] = useState<UnifiedConsentSettings>({
     shareLibraryWithLanguage: true,
@@ -185,45 +380,75 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
     sharePersonalOsWithAi: false,
     updatedAt: '',
   });
-  const [captured, setCaptured] = useState<CapturedVocabItem[]>(readCapturedVocab);
+  const [captured, setCaptured] = useState<CapturedVocabEntry[]>(() => getCapturedVocabBuffer());
+  const [pushingInboxId, setPushingInboxId] = useState<string | null>(null);
+  const [inboxNotice, setInboxNotice] = useState('');
   const [savingConsent, setSavingConsent] = useState(false);
+
+  useEffect(() => {
+    setLocalHarakat(showHarakat);
+  }, [showHarakat]);
+
+  const formatAr = useCallback(
+    (text?: string | null) => {
+      if (!text) return '';
+      return localHarakat ? text : stripArabicHarakat(text);
+    },
+    [localHarakat],
+  );
+
+  const runArabicAnalysis = useCallback(async (inputText: string) => {
+    const clean = inputText.trim();
+    if (!clean) return;
+    setAnalyzing(true);
+    try {
+      const res = await fetch('/api/uli/analyze/arabic', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: clean, sourceLanguage: 'ar' }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = (await res.json()) as UliAnalyzeArabicResponse;
+      if (!data?.ok || !data.usir) throw new Error('Invalid ULI response');
+      setAnalysis(data);
+      setAnalysisSource('server');
+    } catch {
+      setAnalysis(buildLocalFallbackAnalysis(clean));
+      setAnalysisSource('fallback');
+    } finally {
+      setAnalyzing(false);
+    }
+  }, []);
+
+  // Run initial live analysis immediately so the Morphology Lab is rich on arrival
+  useEffect(() => {
+    void runArabicAnalysis(QUICK_ANALYZE_SAMPLES[0].text);
+  }, [runArabicAnalysis]);
 
   useEffect(() => {
     let alive = true;
     fetchUnifiedContext().then((ctx) => {
       if (alive && ctx?.consent) setConsent(ctx.consent);
     });
-    const unsub = oneCoreBus.on('one:vocab:captured', (ev) => {
-      setCaptured((prev) => {
-        const next: CapturedVocabItem[] = [
-          {
-            word: ev.word,
-            meaning: ev.meaning,
-            dialect: ev.dialect,
-            sourceModule: ev.sourceModule,
-            capturedAt: new Date().toISOString(),
-          },
-          ...prev.filter((p) => p.word !== ev.word),
-        ].slice(0, 40);
-        try {
-          window.localStorage.setItem(CAPTURED_STORAGE_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
-    });
+    const refreshBuffer = () => setCaptured(getCapturedVocabBuffer());
+    const unsub = oneCoreBus.on('one:vocab:captured', refreshBuffer);
+    window.addEventListener('earthone-srs-updated', refreshBuffer);
     return () => {
       alive = false;
       unsub();
+      window.removeEventListener('earthone-srs-updated', refreshBuffer);
     };
   }, []);
 
   const currentRoot = ARABIC_ROOT_BANK[selectedRootIdx] || ARABIC_ROOT_BANK[0];
 
-  const speakArabic = (text: string) => {
+  const speakArabic = useCallback((text: string, langCode = 'ar') => {
+    if (!text.trim()) return;
     void speakExpressively({
       text,
-      lang: 'ar',
-      locale: 'ar-SA',
+      lang: langCode,
+      locale: langCode === 'ar' ? 'ar-SA' : undefined,
       module: 'language',
       rate: 0.88,
     }).catch(() => {
@@ -231,11 +456,96 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
       try {
         window.speechSynthesis.cancel();
         const utt = new SpeechSynthesisUtterance(text);
-        utt.lang = 'ar-SA';
+        utt.lang = langCode === 'ar' ? 'ar-SA' : 'en-US';
         utt.rate = 0.88;
         window.speechSynthesis.speak(utt);
       } catch {}
     });
+  }, []);
+
+  const saveMorphemeToFsrs = async (item: UliMorphemeItem, g2pStr?: string) => {
+    const key = `${item.surface}-${item.normalized}`;
+    const word = item.diacritizedHint || item.surface;
+    const defParts = [
+      item.msaEquivalent ? (isZh ? `标准语: ${item.msaEquivalent}` : `MSA: ${item.msaEquivalent}`) : '',
+      item.root ? (isZh ? `词根 ${item.root}` : `Root ${item.root}`) : '',
+      item.patternWazn ? (isZh ? `词型 ${item.patternWazn}` : `Pattern ${item.patternWazn}`) : '',
+      item.homographCandidates?.[0] ? item.homographCandidates[0].glossZh : '',
+    ].filter(Boolean);
+    const definition = defParts.join(' · ') || (isZh ? '阿拉伯语形态词条' : 'Arabic morphology term');
+
+    try {
+      await languageIntelApi.saveVocabulary({
+        targetLang: 'ar',
+        word,
+        definition,
+        pronunciation: g2pStr || item.g2pPhonetic,
+        example: analyzerInput,
+      });
+    } catch {
+      // Guest/offline fallback to local FSRS deck
+    }
+    addCardToGlobalSrsDeck({
+      front: word,
+      phonetic: g2pStr || item.g2pPhonetic,
+      back: definition,
+      example: analyzerInput,
+      lang: 'ar',
+      source: 'custom',
+      bookTitle: isZh ? '阿拉伯语词根形态台' : 'Arabic Morphology Lab',
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+    }
+    setSavedTokens((prev) => ({ ...prev, [key]: true }));
+  };
+
+  const pushInboxItemToFsrs = async (entry: CapturedVocabEntry) => {
+    if (pushingInboxId) return;
+    setPushingInboxId(entry.id);
+    setInboxNotice('');
+    const detectedLang = /[\u0600-\u06FF]/.test(entry.word) ? 'ar' : 'en';
+    const def =
+      [
+        entry.meaning,
+        entry.root ? (isZh ? `词根 ${entry.root}` : `Root ${entry.root}`) : '',
+        entry.dialect ? entry.dialect : '',
+      ]
+        .filter(Boolean)
+        .join(' · ') || entry.word;
+
+    try {
+      await fetch('/api/language-intel/vocabulary/save', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          targetLang: detectedLang,
+          word: entry.word,
+          definition: def,
+          context: entry.sourceModule,
+        }),
+      });
+    } catch {
+      // Safe local fallback below
+    }
+    addCardToGlobalSrsDeck({
+      front: entry.word,
+      back: def,
+      lang: detectedLang,
+      source: entry.sourceModule === 'library' ? 'library' : 'custom',
+    });
+    const remaining = removeCapturedVocabItem(entry.id);
+    setCaptured(remaining);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+    }
+    setInboxNotice(isZh ? `「${entry.word}」已加入 FSRS 复习队列。` : `"${entry.word}" added to FSRS review.`);
+    setPushingInboxId(null);
+  };
+
+  const dismissInboxItem = (id: string) => {
+    setCaptured(removeCapturedVocabItem(id));
   };
 
   const toggleConsent = async (key: 'shareLibraryWithLanguage' | 'shareTranslationWithLanguage') => {
@@ -250,7 +560,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
 
   // Personalized daily study plan derived from actual FSRS metrics & captured queue
   const studyPlan = useMemo(() => {
-    const steps = [
+    return [
       {
         id: 'srs',
         title: isZh
@@ -290,11 +600,282 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
         actionLabel: isZh ? '去书库' : 'Library',
       },
     ];
-    return steps;
   }, [dueCount, reviewedToday, captured.length, isZh, onStartReview, onStartSpeaking, onOpenLibrary]);
+
+  const g2pBySurface = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of analysis?.g2p ?? []) {
+      map.set(item.surface, item.g2p);
+    }
+    return map;
+  }, [analysis]);
 
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-6">
+      {/* Row 0: LIVE ARABIC MORPHOLOGY & ROOT ANALYZER */}
+      <section className="qi-card p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--qi-border)] pb-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--qi-bronze)]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{isZh ? '实时阿拉伯语形态与词根实验室' : 'Live Arabic Morphology & Root Lab'}</span>
+              <span className="rounded-full border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-2 py-0.5 text-[10px] font-medium tracking-normal text-[var(--qi-ink-muted)]">
+                {analysisSource === 'server' ? 'ONE-ULI Live' : isZh ? '本地形态引擎' : 'Offline Fallback'}
+              </span>
+            </div>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--qi-ink)]">
+              {isZh ? '三辅音词根 (جذر)、词型 (وزن) 与约旦口语↔标准语平行拆解' : 'Triliteral Root, Pattern (Wazn) & MSA ↔ Levantine Analyzer'}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setLocalHarakat((v) => !v)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition cursor-pointer ${
+              localHarakat
+                ? 'border-[var(--qi-bronze)] bg-[var(--qi-surface-warm)] text-[var(--qi-bronze)]'
+                : 'border-[var(--qi-border)] text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)]'
+            }`}
+          >
+            <span className="atelier-arabic text-sm leading-none">تشكيل</span>
+            <span>{localHarakat ? (isZh ? '显示标音' : 'Harakat On') : isZh ? '隐藏标音' : 'Harakat Off'}</span>
+          </button>
+        </div>
+
+        {/* Input & Example Chips */}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void runArabicAnalysis(analyzerInput);
+          }}
+          className="mt-4 flex flex-col gap-2 sm:flex-row"
+        >
+          <input
+            type="text"
+            dir="rtl"
+            lang="ar"
+            value={analyzerInput}
+            onChange={(e) => setAnalyzerInput(e.target.value)}
+            placeholder={isZh ? '输入任意阿拉伯语单词或句子（支持 MSA 与约旦/黎凡特口语）…' : 'Type any Arabic word or sentence (MSA or Jordanian/Levantine)…'}
+            className="atelier-arabic min-h-[46px] flex-1 rounded-xl border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-4 text-lg text-[var(--qi-ink)] outline-none focus:border-[var(--qi-bronze)]"
+          />
+          <button
+            type="submit"
+            disabled={analyzing || !analyzerInput.trim()}
+            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--qi-bronze)] px-5 text-xs font-semibold text-white transition hover:bg-[var(--qi-bronze-hover)] disabled:opacity-50 cursor-pointer"
+          >
+            {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+            <span>{isZh ? '即时拆解形态' : 'Analyze Morphology'}</span>
+          </button>
+        </form>
+
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-[var(--qi-ink-muted)]">{isZh ? '一键示例：' : 'Examples:'}</span>
+          {QUICK_ANALYZE_SAMPLES.map((sample) => (
+            <button
+              key={sample.text}
+              type="button"
+              onClick={() => {
+                setAnalyzerInput(sample.text);
+                void runArabicAnalysis(sample.text);
+              }}
+              className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-2.5 py-1 text-xs text-[var(--qi-ink)] transition hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+            >
+              {isZh ? sample.labelZh : sample.labelEn}
+            </button>
+          ))}
+        </div>
+
+        {/* Analysis Results */}
+        {analysis && (
+          <div className="mt-5 space-y-4">
+            {/* Dialect + MSA Parallel Normalization Strip */}
+            <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-[var(--qi-ink)] px-2 py-0.5 text-[11px] font-medium text-[var(--qi-surface)]">
+                    {isZh ? '识别语域：' : 'Register: '}
+                    {analysis.usir.detectedDialect || 'MSA'}
+                  </span>
+                  <span className="text-xs text-[var(--qi-ink-muted)] tabular-nums">
+                    {isZh
+                      ? `置信度 ${Math.round((analysis.usir.dialectConfidence || 0.8) * 100)}%`
+                      : `Confidence ${Math.round((analysis.usir.dialectConfidence || 0.8) * 100)}%`}
+                  </span>
+                  {analysis.usir.negation?.hasNegation && (
+                    <span className="rounded-md border border-[var(--qi-bronze)]/40 px-2 py-0.5 text-[11px] text-[var(--qi-bronze)]">
+                      {isZh ? '含否定结构' : 'Negation detected'}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => speakArabic(analysis.msaContrastive.originalText)}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] px-2.5 text-xs text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] cursor-pointer"
+                  >
+                    <Volume2 className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
+                    <span>{isZh ? '朗读原句' : 'Listen Original'}</span>
+                  </button>
+                  {analysis.msaContrastive.changed && (
+                    <button
+                      type="button"
+                      onClick={() => speakArabic(analysis.msaContrastive.msaNormalizedText)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--qi-bronze)]/50 bg-[var(--qi-surface)] px-2.5 text-xs font-medium text-[var(--qi-bronze)] hover:bg-[var(--qi-bronze)] hover:text-white transition cursor-pointer"
+                    >
+                      <Volume2 className="h-3.5 w-3.5" />
+                      <span>{isZh ? '朗读标准语' : 'Listen MSA'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] p-3">
+                  <p className="text-[11px] font-medium text-[var(--qi-ink-muted)]">
+                    {isZh ? '输入原文' : 'Original Text'}
+                  </p>
+                  <p dir="rtl" lang="ar" className="atelier-arabic mt-1 text-xl leading-[2.0] text-[var(--qi-ink)]">
+                    {formatAr(analysis.msaContrastive.originalText)}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] p-3">
+                  <p className="text-[11px] font-medium text-[var(--qi-bronze)]">
+                    {isZh ? '现代标准语平行转换 (MSA Parallel)' : 'MSA Parallel Normalization'}
+                  </p>
+                  <p dir="rtl" lang="ar" className="atelier-arabic mt-1 text-xl leading-[2.0] text-[var(--qi-ink)]">
+                    {formatAr(analysis.msaContrastive.msaNormalizedText)}
+                  </p>
+                </div>
+              </div>
+
+              {analysis.msaContrastive.replacements.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {analysis.msaContrastive.replacements.map((rep, idx) => (
+                    <span
+                      key={`${rep.colloquial}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] px-2.5 py-1 text-xs"
+                    >
+                      <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--qi-ink)]">
+                        {formatAr(rep.colloquial)}
+                      </bdi>
+                      <span className="text-[var(--qi-ink-muted)]">→</span>
+                      <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--qi-bronze)]">
+                        {formatAr(rep.msa)}
+                      </bdi>
+                      <span className="text-[11px] text-[var(--qi-ink-muted)]">({rep.chineseGloss})</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Token-by-Token Morphology Cards */}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {analysis.usir.arabicMorphology.map((token, idx) => {
+                const tokenKey = `${token.surface}-${token.normalized}`;
+                const g2pVal = token.g2pPhonetic || g2pBySurface.get(token.surface);
+                const isSaved = Boolean(savedTokens[tokenKey]);
+                return (
+                  <div
+                    key={`${tokenKey}-${idx}`}
+                    className="flex flex-col justify-between rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-3.5"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div dir="rtl" lang="ar" className="atelier-arabic text-2xl font-semibold leading-[1.85] text-[var(--qi-ink)]">
+                            {formatAr(token.diacritizedHint || token.surface)}
+                          </div>
+                          {g2pVal && (
+                            <p className="font-mono text-[11px] text-[var(--qi-bronze)]">/{g2pVal}/</p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => speakArabic(token.diacritizedHint || token.surface)}
+                          aria-label={isZh ? '朗读单词' : 'Speak token'}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
+                        {token.root && (
+                          <span className="rounded-md bg-[var(--qi-ink)] px-2 py-0.5 font-medium text-[var(--qi-surface)]">
+                            {isZh ? 'جذر 词根: ' : 'Root: '}
+                            <bdi dir="rtl">{token.root}</bdi>
+                          </span>
+                        )}
+                        {token.patternWazn && (
+                          <span className="rounded-md border border-[var(--qi-bronze)]/40 bg-[var(--qi-surface)] px-2 py-0.5 font-medium text-[var(--qi-bronze)]">
+                            {isZh ? 'وزن 词型: ' : 'Wazn: '}
+                            <bdi dir="rtl">{formatAr(token.patternWazn)}</bdi>
+                          </span>
+                        )}
+                        {token.pos && (
+                          <span className="rounded-md border border-[var(--qi-border)] bg-[var(--qi-surface)] px-2 py-0.5 text-[var(--qi-ink-muted)]">
+                            {token.pos}
+                          </span>
+                        )}
+                      </div>
+
+                      {(token.proclitics.length > 0 || token.enclitics.length > 0) && (
+                        <p className="mt-2 text-[11px] text-[var(--qi-ink-muted)]">
+                          {isZh ? '词素切分：' : 'Segments: '}
+                          {[...token.proclitics, token.stem, ...token.enclitics].filter(Boolean).join(' + ')}
+                        </p>
+                      )}
+
+                      {token.msaEquivalent && (
+                        <p className="mt-1.5 text-xs text-[var(--qi-ink)]">
+                          <span className="text-[var(--qi-ink-muted)]">{isZh ? '标准语对应：' : 'MSA: '}</span>
+                          <bdi dir="rtl" className="atelier-arabic font-semibold text-[var(--qi-bronze)]">
+                            {formatAr(token.msaEquivalent)}
+                          </bdi>
+                        </p>
+                      )}
+
+                      {token.homographCandidates && token.homographCandidates.length > 0 && (
+                        <div className="mt-2 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] p-2">
+                          <p className="text-[10.5px] font-semibold text-[var(--qi-ink-muted)]">
+                            {isZh ? '同形异义辨析 (Homographs)' : 'Homograph Notes'}
+                          </p>
+                          <ul className="mt-1 space-y-0.5 text-[11px]">
+                            {token.homographCandidates.slice(0, 3).map((hc, hIdx) => (
+                              <li key={hIdx} className="flex items-center justify-between gap-2">
+                                <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--qi-ink)]">
+                                  {formatAr(hc.diacritized)}
+                                </bdi>
+                                <span className="truncate text-[var(--qi-ink-muted)]">{hc.glossZh}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void saveMorphemeToFsrs(token, g2pVal)}
+                      className={`mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
+                        isSaved
+                          ? 'border-[var(--i2-success)] bg-[var(--i2-success)]/12 text-[var(--i2-success)]'
+                          : 'border-[var(--qi-border-strong)] bg-[var(--qi-surface)] text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)]'
+                      }`}
+                    >
+                      {isSaved ? <Check className="h-3.5 w-3.5" /> : <Layers className="h-3.5 w-3.5" />}
+                      <span>{isSaved ? (isZh ? '已存入 FSRS 词卡' : 'Saved to FSRS') : isZh ? '存入 FSRS 词卡' : 'Save to FSRS'}</span>
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Row 1: Personalized Daily Plan + Authorized Cross-Module Data Sharing */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="qi-card p-5 lg:col-span-2">
@@ -452,7 +1033,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <bdi dir="rtl" className="atelier-arabic text-[20px] leading-[2.0] font-semibold text-[var(--ink-primary)]">
-                      {f.arabic}
+                      {formatAr(f.arabic)}
                     </bdi>
                     <button
                       type="button"
@@ -485,11 +1066,11 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 </button>
               </div>
               <div dir="rtl" className="atelier-arabic mt-2 text-[22px] leading-[2.0] font-semibold text-[var(--ink-primary)]">
-                {currentRoot.levantine.jordanian}
+                {formatAr(currentRoot.levantine.jordanian)}
               </div>
               <div className="text-xs text-[var(--qi-ink-muted)] mt-0.5">{currentRoot.levantine.translit}</div>
               <div dir="rtl" className="atelier-arabic mt-3 pt-3 border-t border-[var(--qi-border)] text-[18px] leading-[2.0] font-medium text-[var(--ink-primary)]">
-                {currentRoot.levantine.exampleAr}
+                {formatAr(currentRoot.levantine.exampleAr)}
               </div>
               <div className="mt-1 text-xs text-[var(--qi-ink-muted)]">
                 {isZh ? currentRoot.levantine.exampleZh : currentRoot.levantine.exampleEn}
@@ -509,7 +1090,9 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 ].map((row) => (
                   <div key={row.pron} className="flex items-center justify-between rounded-md bg-[var(--qi-surface)] px-2.5 py-2 border border-[var(--qi-border)]">
                     <span className="text-[var(--qi-ink-muted)]">{row.pron}</span>
-                    <bdi dir="rtl" className="atelier-arabic text-[16px] leading-[1.95] font-semibold text-[var(--ink-primary)]">{row.val}</bdi>
+                    <bdi dir="rtl" className="atelier-arabic text-[16px] leading-[1.95] font-semibold text-[var(--ink-primary)]">
+                      {formatAr(row.val)}
+                    </bdi>
                   </div>
                 ))}
               </div>
@@ -518,29 +1101,95 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
         </div>
       </div>
 
-      {/* Row 3: Recently Captured Words from Library & Live Translation */}
+      {/* Row 3: Live Synced Cross-Module Vocabulary Inbox */}
       {captured.length > 0 && (
         <div className="qi-card p-5">
-          <h3 className="text-sm font-semibold text-[var(--qi-ink)] mb-3">
-            {isZh ? '跨模块同步词汇（书库 / 实时翻译）' : 'Synced Cross-Module Vocabulary'}
-          </h3>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {captured.slice(0, 9).map((item) => (
-              <div
-                key={`${item.word}-${item.capturedAt}`}
-                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[var(--qi-ink)] truncate">{item.word}</div>
-                  {item.meaning && (
-                    <div className="text-xs text-[var(--qi-ink-muted)] truncate">{item.meaning}</div>
-                  )}
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[var(--qi-ink)]">
+                {isZh ? `跨模块同步生词箱（${captured.length}）` : `Synced Cross-Module Vocab Inbox (${captured.length})`}
+              </h3>
+              <p className="text-[11px] text-[var(--qi-ink-muted)]">
+                {isZh ? '来自阅读图书馆与实时翻译：可一键朗读或推送入 FSRS 间隔复习。' : 'Captured from Library & Live Translation: play audio or push to FSRS.'}
+              </p>
+            </div>
+            {inboxNotice && (
+              <span className="rounded-lg bg-[var(--i2-success)]/12 px-2.5 py-1 text-xs font-medium text-[var(--i2-success)]">
+                {inboxNotice}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {captured.slice(0, 12).map((item) => {
+              const isArabicWord = /[\u0600-\u06FF]/.test(item.word);
+              return (
+                <div
+                  key={item.id}
+                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div
+                        dir={isArabicWord ? 'rtl' : 'ltr'}
+                        className={`${isArabicWord ? 'atelier-arabic text-lg leading-[1.8]' : 'text-sm'} font-semibold text-[var(--qi-ink)] truncate`}
+                      >
+                        {isArabicWord ? formatAr(item.word) : item.word}
+                      </div>
+                      {item.meaning && (
+                        <div className="mt-0.5 text-xs text-[var(--qi-ink-muted)] line-clamp-2">{item.meaning}</div>
+                      )}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px]">
+                        <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[var(--qi-ink-muted)] border border-[var(--qi-border)]">
+                          {sourceModuleLabel(item.sourceModule, isZh)}
+                        </span>
+                        {item.root && (
+                          <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[var(--qi-bronze)] border border-[var(--qi-bronze)]/30">
+                            {item.root}
+                          </span>
+                        )}
+                        {item.dialect && (
+                          <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[var(--qi-ink-muted)] border border-[var(--qi-border)]">
+                            {item.dialect}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => dismissInboxItem(item.id)}
+                      aria-label={isZh ? '忽略该词' : 'Dismiss'}
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--qi-ink-subtle)] hover:bg-[var(--qi-surface)] hover:text-[var(--qi-ink)] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 pt-1 border-t border-[var(--qi-border)]">
+                    <button
+                      type="button"
+                      onClick={() => speakArabic(item.word, isArabicWord ? 'ar' : 'en')}
+                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] px-2 text-[11px] font-medium text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                    >
+                      <Volume2 className="h-3 w-3" />
+                      <span>{isZh ? '发音' : 'Audio'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pushingInboxId === item.id}
+                      onClick={() => void pushInboxItemToFsrs(item)}
+                      className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--qi-bronze)] px-2.5 text-[11px] font-medium text-white hover:bg-[var(--qi-bronze-hover)] disabled:opacity-50 cursor-pointer"
+                    >
+                      {pushingInboxId === item.id ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Layers className="h-3 w-3" />
+                      )}
+                      <span>{isZh ? '加入 FSRS 复习' : 'Add to FSRS'}</span>
+                    </button>
+                  </div>
                 </div>
-                <span className="shrink-0 text-[10.5px] text-[var(--qi-ink-subtle)]">
-                  {item.sourceModule}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

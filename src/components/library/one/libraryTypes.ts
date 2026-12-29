@@ -459,8 +459,62 @@ export function formatRelativeDate(iso: string | undefined, locale: LibraryLocal
  * Normalize Arabic diacritics (tashkeel) for forgiving Arabic full-text search
  * while preserving original offsets for highlighting.
  */
-function stripArabicDiacritics(input: string): string {
-  return input.replace(/[\u064B-\u065F\u0670\u06D6-\u06ED]/g, '');
+const ARABIC_DIACRITIC_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const ARABIC_DIACRITIC_CHAR_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/;
+
+export function stripArabicDiacritics(input: string): string {
+  return input.replace(ARABIC_DIACRITIC_RE, '');
+}
+
+/**
+ * Find all case-insensitive and Arabic-diacritics-insensitive match ranges
+ * in `text` for `query`, returning exact `[start, end)` offsets in `text`.
+ */
+export function findTextMatchRanges(text: string, rawQuery: string): Array<{ start: number; end: number }> {
+  const q = rawQuery.trim();
+  if (!q || !text) return [];
+  const normQ = stripArabicDiacritics(q).toLowerCase();
+  if (!normQ) return [];
+
+  const ranges: Array<{ start: number; end: number }> = [];
+  if (!/[\u0600-\u06FF]/.test(q) && !/[\u064B-\u065F\u0670\u06D6-\u06ED]/.test(text)) {
+    const lowerText = text.toLowerCase();
+    let pos = 0;
+    while (pos < lowerText.length) {
+      const idx = lowerText.indexOf(normQ, pos);
+      if (idx < 0) break;
+      ranges.push({ start: idx, end: idx + normQ.length });
+      pos = idx + Math.max(1, normQ.length);
+    }
+    return ranges;
+  }
+
+  // Build mapping from stripped character index -> original string index
+  const strippedChars: string[] = [];
+  const origIndices: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (!ARABIC_DIACRITIC_CHAR_RE.test(ch)) {
+      strippedChars.push(ch.toLowerCase());
+      origIndices.push(i);
+    }
+  }
+  const strippedText = strippedChars.join('');
+  let pos = 0;
+  while (pos < strippedText.length) {
+    const sIdx = strippedText.indexOf(normQ, pos);
+    if (sIdx < 0) break;
+    const origStart = origIndices[sIdx];
+    const lastCharOrigIdx = origIndices[sIdx + normQ.length - 1];
+    let origEnd = lastCharOrigIdx + 1;
+    // Include trailing diacritics attached to the final matched base character
+    while (origEnd < text.length && ARABIC_DIACRITIC_CHAR_RE.test(text[origEnd])) {
+      origEnd += 1;
+    }
+    ranges.push({ start: origStart, end: origEnd });
+    pos = sIdx + Math.max(1, normQ.length);
+  }
+  return ranges;
 }
 
 /**
@@ -482,33 +536,11 @@ export function searchBookSegments(
     const text = seg.text || '';
     if (!text) continue;
 
-    // Fast exact case-insensitive match first, then diacritic-insensitive Arabic fallback
-    let idx = text.toLowerCase().indexOf(q.toLowerCase());
-    let matchLen = q.length;
-    if (idx < 0 && /[\u0600-\u06FF]/.test(q)) {
-      const strippedText = stripArabicDiacritics(text).toLowerCase();
-      const sIdx = strippedText.indexOf(normQ);
-      if (sIdx >= 0) {
-        // Map stripped index back to original string index
-        let count = 0;
-        let origStart = 0;
-        let origEnd = text.length;
-        for (let i = 0; i < text.length; i += 1) {
-          if (!/[\u064B-\u065F\u0670\u06D6-\u06ED]/.test(text[i])) {
-            if (count === sIdx) origStart = i;
-            if (count === sIdx + normQ.length - 1) {
-              origEnd = i + 1;
-              break;
-            }
-            count += 1;
-          }
-        }
-        idx = origStart;
-        matchLen = Math.max(1, origEnd - origStart);
-      }
-    }
-
-    if (idx >= 0) {
+    const hitRanges = findTextMatchRanges(text, q);
+    if (hitRanges.length > 0) {
+      const first = hitRanges[0];
+      const idx = first.start;
+      const matchLen = Math.max(1, first.end - first.start);
       const start = Math.max(0, idx - 36);
       const end = Math.min(text.length, idx + matchLen + 56);
       const prefix = start > 0 ? '…' : '';

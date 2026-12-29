@@ -18,6 +18,7 @@ import {
   Heart,
   Highlighter,
   Home,
+  Layers,
   LayoutGrid,
   Library,
   Link2,
@@ -104,6 +105,7 @@ import { buildLocalSegments } from './one/readerCore.ts';
 import { normalizeLibraryAuthor } from './one/authorMetadata.ts';
 import { prewarmPdfWorker } from './one/pdfWorkerClient.ts';
 import { arrayBufferToBase64Async } from './one/epubPdfImporter.ts';
+import { getCapturedVocabBuffer, oneCoreBus } from '../../core/unifiedCore.ts';
 
 const LIBRARY_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
@@ -120,6 +122,7 @@ export interface DigitalLibraryProps {
   quickAction?: (LibraryAgentAction & { action?: 'search' | 'upload' | 'shelf' }) | null;
   headerCommSlot?: React.ReactNode;
   onOpenProfile?: () => void;
+  isActive?: boolean;
 }
 
 // ---- Compatibility exports preserved for OneLibraryViews.tsx ----
@@ -183,6 +186,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   quickAction,
   headerCommSlot,
   onOpenProfile,
+  isActive = true,
 }) => {
   const locale = resolveLibraryLocale(lang);
   const t = LIBRARY_COPY[locale];
@@ -280,6 +284,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   }, []);
   const [shelfFilter, setShelfFilter] = useState<ShelfFilterKey>('all');
   const [knowledgeLinksOpen, setKnowledgeLinksOpen] = useState(false);
+  const [serverDueFlashcards, setServerDueFlashcards] = useState<number>(0);
+  const [localCapturedVocabCount, setLocalCapturedVocabCount] = useState<number>(() =>
+    getCapturedVocabBuffer().filter((item) => !item.synced).length
+  );
+  const dueFlashcardsCount = serverDueFlashcards + localCapturedVocabCount;
+  const openLanguageFlashcards = useCallback(() => {
+    oneCoreBus.emit('one:navigate', { tab: 'arabic-learning', targetId: 'flashcards' });
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const initialPrefs = useMemo(() => loadLibraryViewPrefs(), []);
@@ -334,6 +346,28 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
   const intelDocumentOwnersRef = useRef<Map<string, string>>(new Map());
   const intelReaderLocationsRef = useRef<Map<string, BookReadingLocation>>(new Map());
+
+  // Sync live due flashcards count from Language Center + captured vocab buffer
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/language-intel/vocabulary/due', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!alive || !data) return;
+        const arr = Array.isArray(data?.cards) ? data.cards : Array.isArray(data?.items) ? data.items : [];
+        setServerDueFlashcards(arr.length);
+      })
+      .catch(() => {});
+    const refreshLocal = () => {
+      setLocalCapturedVocabCount(getCapturedVocabBuffer().filter((item) => !item.synced).length);
+    };
+    refreshLocal();
+    const offVocab = oneCoreBus.on('one:vocab:captured', refreshLocal);
+    return () => {
+      alive = false;
+      offVocab();
+    };
+  }, [currentUser?.id, readingSession]);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const resizingRef = useRef<boolean>(false);
   const libraryLoadEpochRef = useRef(0);
@@ -568,9 +602,18 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     [metaFallback, shelfByBookId]
   );
 
-  // Open reader cleanly (with optional chapter/segment jump)
+  // Open reader cleanly (with optional chapter/segment/locator jump)
   const openReader = useCallback(
-    async (book: Book, chapterId?: string, segmentIndex?: number) => {
+    async (
+      book: Book,
+      chapterId?: string,
+      segmentIndex?: number,
+      explicitOverride?: {
+        chapterIndex?: number;
+        pageNumber?: number;
+        readerLocation?: BookReadingLocation | null;
+      }
+    ) => {
       const shelf = shelfByBookId.get(book.id);
       const local = loadBookProgress(book.id, storageOwnerId);
       const format: ReaderFormat = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
@@ -582,11 +625,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       const locationCandidates = [shelf?.readerLocation, legacyLocation, intelLocation, localLocation]
         .filter((value): value is BookReadingLocation => Boolean(value))
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-      const initialReaderLocation = locationCandidates[0] || null;
+      const initialReaderLocation = explicitOverride?.readerLocation ?? locationCandidates[0] ?? null;
       const position = initialReaderLocation?.locator;
-      const initialChapterIndex = chapterId
-        ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === chapterId))
-        : 0;
+      const initialChapterIndex =
+        typeof explicitOverride?.chapterIndex === 'number' && explicitOverride.chapterIndex >= 0
+          ? explicitOverride.chapterIndex
+          : chapterId
+            ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === chapterId))
+            : 0;
       setReadingSession({
         book,
         initialChapterIndex,
@@ -595,6 +641,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           (position?.type === 'segment' ? position.segmentIndex : undefined) ??
           shelf?.lastReadSegmentIndex,
         initialPageNumber:
+          explicitOverride?.pageNumber ??
           (position?.type === 'pdf-page' ? position.page : undefined) ??
           shelf?.lastReadPage ??
           local?.pageNumber ??
@@ -612,7 +659,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   );
 
   // 智能书库文档通过现有 ONE 阅读器打开；这里只使用已提取正文，绝不替换 PDF/EPUB 原生阅读引擎。
-  const openIntelDocument = useCallback(async (docId: string) => {
+  const openIntelDocument = useCallback(async (docId: string, locator?: Record<string, unknown>) => {
     try {
       const [content, progress] = await Promise.all([
         libraryIntelApi.getReaderContent(docId),
@@ -660,12 +707,93 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           }, doc.id)
         : null;
       if (remoteLocation) intelReaderLocationsRef.current.set(doc.id, remoteLocation);
+
+      // Apply explicit citation / search hit locator when provided
+      if (locator && typeof locator === 'object') {
+        const nowIso = new Date().toISOString();
+        const directNormalized = normalizeReaderLocationRecord(
+          { schemaVersion: 1, bookId: doc.id, format: 'text', locator, updatedAt: nowIso },
+          doc.id
+        );
+        const locChapterId = typeof locator.chapterId === 'string' ? locator.chapterId : undefined;
+        const locChapterTitle = typeof locator.chapterTitle === 'string' ? locator.chapterTitle.trim() : undefined;
+        const locQuote = typeof locator.quote === 'string' ? locator.quote.trim() : undefined;
+        const locPage =
+          typeof locator.page === 'number' && locator.page > 0
+            ? locator.page
+            : typeof locator.pageNumber === 'number' && locator.pageNumber > 0
+              ? locator.pageNumber
+              : undefined;
+        const locSegIdx = typeof locator.segmentIndex === 'number' && locator.segmentIndex >= 0 ? locator.segmentIndex : undefined;
+
+        let targetChapterIdx = -1;
+        if (locChapterId) {
+          targetChapterIdx = chapters.findIndex((c) => c.id === locChapterId);
+        }
+        if (targetChapterIdx < 0 && locChapterTitle) {
+          const normTitle = locChapterTitle.toLowerCase();
+          targetChapterIdx = chapters.findIndex((c) => c.title.trim().toLowerCase() === normTitle || c.title.toLowerCase().includes(normTitle));
+        }
+        if (targetChapterIdx < 0 && locQuote && locQuote.length >= 6) {
+          const probe = locQuote.slice(0, 32).toLowerCase();
+          targetChapterIdx = chapters.findIndex((c) => c.content.toLowerCase().includes(probe));
+        }
+
+        let targetSegIdx = locSegIdx;
+        let targetOffset = 0;
+        if (targetSegIdx === undefined && (targetChapterIdx >= 0 || (locQuote && locQuote.length >= 6))) {
+          const built = buildLocalSegments(book);
+          if (locQuote && locQuote.length >= 6) {
+            const probe = locQuote.slice(0, 36).toLowerCase();
+            const matchedSeg = built.segments.find(
+              (s) => (targetChapterIdx < 0 || s.chapterIndex === targetChapterIdx) && s.text.toLowerCase().includes(probe)
+            ) || built.segments.find((s) => s.text.toLowerCase().includes(probe));
+            if (matchedSeg) {
+              targetChapterIdx = matchedSeg.chapterIndex;
+              targetSegIdx = matchedSeg.index;
+              const off = matchedSeg.text.toLowerCase().indexOf(probe);
+              if (off >= 0) targetOffset = off;
+            }
+          }
+          if (targetSegIdx === undefined && targetChapterIdx >= 0) {
+            const chOutline = built.outline[targetChapterIdx];
+            if (chOutline) targetSegIdx = chOutline.startSegmentIndex;
+          }
+        }
+
+        const resolvedChapter = targetChapterIdx >= 0 ? chapters[targetChapterIdx] : undefined;
+        const explicitReaderLocation: BookReadingLocation | null =
+          directNormalized ||
+          (targetSegIdx !== undefined
+            ? {
+                schemaVersion: 1,
+                bookId: doc.id,
+                format: 'text',
+                locator: {
+                  type: 'segment',
+                  chapterId: resolvedChapter?.id || locChapterId,
+                  segmentIndex: targetSegIdx,
+                  offset: targetOffset,
+                  progression: Math.min(1, Math.max(0, targetChapterIdx / Math.max(1, chapters.length))),
+                },
+                updatedAt: nowIso,
+              }
+            : null);
+
+        await openReader(book, resolvedChapter?.id || locChapterId, targetSegIdx, {
+          chapterIndex: targetChapterIdx >= 0 ? targetChapterIdx : undefined,
+          pageNumber: locPage,
+          readerLocation: explicitReaderLocation,
+        });
+        return;
+      }
+
       await openReader(book);
     } catch (err) {
       const message = err instanceof Error ? err.message : '暂时无法打开这份文档。';
       window.alert(message);
     }
-  }, [openReader]);
+  }, [openReader, storageOwnerId]);
 
   // 明确由用户触发：将当前账号书架里已具备正文的书加入该账号的私有 FTS/知识索引。
   // 后端还会二次校验 session、书籍可见性与个人书架归属；无正文的扫描件不会伪造成功。
@@ -937,11 +1065,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     }
   }, [books, openReader, quickAction]);
 
-  // Desktop keyboard shortcuts (`/` search, `Esc` clear/close)
+  // Desktop keyboard shortcuts (`/` search, `Esc` clear/close) — guarded by isActive
   useEffect(() => {
-    if (readingSession) return;
+    if (!isActive || readingSession) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
         if (e.key === 'Escape') (e.target as HTMLElement).blur();
         return;
       }
@@ -957,7 +1090,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [importModalOpen, mobileInspectorOpen, readingSession, searchQuery, tabletSidebarOpen]);
+  }, [importModalOpen, isActive, mobileInspectorOpen, readingSession, searchQuery, tabletSidebarOpen]);
 
   // Desktop resizable sidebar drag handler
   useEffect(() => {
@@ -1595,6 +1728,30 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <span className="truncate">{t.history}</span>
         </button>
 
+        {/* Due Flashcards Quick-Jump Pill to Language Center */}
+        <button
+          type="button"
+          onClick={() => {
+            setTabletSidebarOpen(false);
+            openLanguageFlashcards();
+          }}
+          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-[13px] transition-colors text-[var(--i2-text-secondary)] hover:bg-[var(--i2-fill-secondary)] cursor-pointer"
+        >
+          <Layers className="w-4 h-4 text-[#9B5B2E] shrink-0" />
+          <span className="truncate flex-1 text-start">
+            {locale === 'en' ? 'Due Flashcards' : locale === 'ar' ? 'بطاقات المراجعة' : '待复习闪卡'}
+          </span>
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[10.5px] tabular-nums font-semibold ${
+              dueFlashcardsCount > 0
+                ? 'bg-[#9B5B2E]/15 text-[#9B5B2E]'
+                : 'bg-[var(--i2-fill-secondary)] text-[var(--i2-text-tertiary)]'
+            }`}
+          >
+            {dueFlashcardsCount}
+          </span>
+        </button>
+
       </div>
 
       {/* Custom Collections */}
@@ -1760,17 +1917,31 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* CENTER WORKSPACE (Shared fluid canvas tailored per breakpoint) */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Mobile search entry: tapping enters the dedicated full-page Apple Books Search view */}
-        {navSection !== 'search' && navSection !== 'external' && (
+        {/* Top bar: Mobile drawer toggle + Home return on sub-views + Search + Due Flashcards pill + Knowledge Links + Import */}
+        {navSection !== 'search' && navSection !== 'external' ? (
           <div className="px-4 sm:px-6 py-2.5 flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTabletSidebarOpen(true)}
               aria-label="Menu"
-              className="hidden md:flex lg:hidden shrink-0 w-11 h-11 rounded-full items-center justify-center text-[var(--ink-stone)] hover:bg-[#141413]/[0.04]"
+              className="flex lg:hidden shrink-0 w-10 h-10 rounded-full items-center justify-center text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] cursor-pointer"
             >
-              <Menu className="w-4 h-4 stroke-[1.5]" />
+              <Menu className="w-4 h-4 stroke-[1.6]" />
             </button>
+            {navSection !== 'home' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNavSection('home');
+                  setSearchQuery('');
+                }}
+                aria-label={t.home}
+                className="flex lg:hidden shrink-0 items-center gap-1 px-2.5 h-9 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)]/80 text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--ink-primary)] transition-colors cursor-pointer"
+              >
+                <ArrowLeft className={`w-3.5 h-3.5 ${uiRtl ? 'rotate-180' : ''}`} />
+                <span>{t.home}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setNavSection('search')}
@@ -1778,6 +1949,22 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             >
               <Search className="w-[16px] h-[16px] stroke-[1.5] text-[var(--ink-stone)] shrink-0" />
               <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
+            </button>
+            <button
+              type="button"
+              onClick={openLanguageFlashcards}
+              title={locale === 'en' ? 'Review due vocabulary flashcards in Language Center' : locale === 'ar' ? 'مراجعة بطاقات المفردات في مركز اللغات' : '前往语言中心复习生词闪卡'}
+              className={`shrink-0 inline-flex items-center gap-1.5 h-9 px-2.5 rounded-full border text-[12px] font-medium transition-colors cursor-pointer ${
+                dueFlashcardsCount > 0
+                  ? 'border-[#9B5B2E]/35 bg-[#9B5B2E]/10 text-[#9B5B2E] hover:bg-[#9B5B2E]/16'
+                  : 'border-[var(--hairline-strong)] bg-[#FAF9F5] dark:bg-[var(--i2-surface-elevated)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">
+                {locale === 'en' ? 'Cards' : locale === 'ar' ? 'البطاقات' : '闪卡'}
+              </span>
+              <span className="tabular-nums font-semibold">{dueFlashcardsCount}</span>
             </button>
             <button
               type="button"
@@ -1797,6 +1984,31 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             >
               <Upload className="w-4 h-4 stroke-[1.6]" />
             </button>
+            {headerCommSlot}
+          </div>
+        ) : (
+          <div className="flex lg:hidden items-center justify-between gap-2 px-4 pt-2.5 pb-1">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setTabletSidebarOpen(true)}
+                aria-label="Menu"
+                className="w-9 h-9 rounded-full flex items-center justify-center text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] cursor-pointer"
+              >
+                <Menu className="w-4 h-4 stroke-[1.6]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNavSection('home');
+                  setSearchQuery('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-full border border-[var(--hairline-strong)] text-[12px] font-medium text-[var(--ink-primary)] cursor-pointer"
+              >
+                <ArrowLeft className={`w-3.5 h-3.5 ${uiRtl ? 'rotate-180' : ''}`} />
+                <span>{t.home}</span>
+              </button>
+            </div>
             {headerCommSlot}
           </div>
         )}
@@ -2530,7 +2742,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             {navSection === 'intelligence' && (
               <LibraryIntelligenceWorkspace
                 theme={theme}
-                onOpenDoc={(docId) => void openIntelDocument(docId)}
+                onOpenDoc={(docId, locator) => void openIntelDocument(docId, locator)}
                 onSyncExistingShelf={currentUser?.id ? syncExistingShelfBooks : undefined}
               />
             )}
@@ -2923,7 +3135,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       {/* TABLET & MOBILE (<1280px): Slide-Over / Full Book Detail Sheet */}
       {mobileInspectorOpen && selectedBook && (
         <div
-          className="fixed inset-0 z-40 xl:hidden bg-black/40 -[1px] flex justify-end"
+          className="fixed inset-0 z-40 xl:hidden bg-black/40 backdrop-blur-[1px] flex justify-end"
           onClick={() => setMobileInspectorOpen(false)}
         >
           <div

@@ -339,7 +339,19 @@ export const KnowledgePanel: React.FC<KnowledgePanelProps> = ({ docId, onClose, 
                         「{selected.source.quote}」
                       </blockquote>
                       {onOpenDoc && selected.source.docId && (
-                        <button type="button" onClick={() => onOpenDoc(selected.source!.docId)} className="mt-2 text-[12px] font-medium text-[var(--i2-brand)] underline-offset-2 hover:underline dark:text-[#C6CCD5]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onOpenDoc(selected.source!.docId, {
+                              chapterId: selected.source!.chapterId,
+                              chapterTitle: selected.source!.chapterTitle,
+                              page: selected.source!.page,
+                              quote: selected.source!.quote,
+                              charStart: selected.source!.charStart,
+                            })
+                          }
+                          className="mt-2 text-[12px] font-medium text-[var(--i2-brand)] underline-offset-2 hover:underline dark:text-[#C6CCD5]"
+                        >
                           打开原书查看
                         </button>
                       )}

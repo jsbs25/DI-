@@ -48,6 +48,27 @@ function deriveOverallStatus(
   return 'planned';
 }
 
+let cachedConsent: UnifiedConsentSettings | null = null;
+let consentFetchPromise: Promise<UnifiedConsentSettings | null> | null = null;
+
+function loadConsentOnce(): Promise<UnifiedConsentSettings | null> {
+  if (cachedConsent) return Promise.resolve(cachedConsent);
+  if (!consentFetchPromise) {
+    consentFetchPromise = fetchUnifiedContext()
+      .then((ctx) => {
+        if (ctx?.consent) {
+          cachedConsent = ctx.consent;
+          return ctx.consent;
+        }
+        return null;
+      })
+      .finally(() => {
+        consentFetchPromise = null;
+      });
+  }
+  return consentFetchPromise;
+}
+
 export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   lang,
   isStreaming,
@@ -58,21 +79,22 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
 }) => {
   const isZh = lang === 'zh';
   const isAr = lang === 'ar';
-  const [consent, setConsent] = useState<UnifiedConsentSettings | null>(null);
+  const [consent, setConsent] = useState<UnifiedConsentSettings | null>(() => cachedConsent);
   const [toggling, setToggling] = useState(false);
 
   useEffect(() => {
+    if (consent) return;
     let alive = true;
-    fetchUnifiedContext().then((ctx) => {
-      if (alive && ctx?.consent) setConsent(ctx.consent);
+    void loadConsentOnce().then((loaded) => {
+      if (alive && loaded) setConsent(loaded);
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [consent]);
 
   const overall = deriveOverallStatus(isStreaming, latestSteps, lastError);
-  const hasActivity = isStreaming || latestSteps.length > 0 || Boolean(lastError);
+  const hasActivity = isStreaming || latestSteps.length > 0 || Boolean(lastError) || Boolean(latestDurationMs);
 
   const stageLabel: Record<AiTaskLifecycleStatus, string> = isZh
     ? {
@@ -104,45 +126,60 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
     const updated = await updateUnifiedConsent({
       sharePersonalOsWithAi: !consent.sharePersonalOsWithAi,
     });
-    if (updated) setConsent(updated);
+    if (updated) {
+      cachedConsent = updated;
+      setConsent(updated);
+    }
     setToggling(false);
   };
 
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-3 py-1.5 text-[11px] text-[var(--nh-ink-muted)] sm:px-5"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[#F8F7F3]/80 px-4 py-1.5 text-[11px] text-[var(--ink-stone)] sm:px-6"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {hasActivity ? (
           <span
             className={`inline-flex items-center gap-1.5 font-medium ${
               overall === 'failed'
-                ? 'text-red-600 dark:text-red-400'
+                ? 'text-[#B83B2A]'
                 : overall === 'succeeded'
-                  ? 'text-[var(--nh-signal)]'
-                  : 'text-[var(--nh-ink)]'
+                  ? 'text-[#2E6B47]'
+                  : 'text-[var(--ink-primary)]'
             }`}
           >
             {overall === 'executing' || overall === 'verifying' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--nh-signal)]" />
+              <Loader2 className="h-3 w-3 animate-spin text-[#B83B2A]" />
             ) : overall === 'failed' ? (
-              <CircleAlert className="h-3.5 w-3.5" />
+              <CircleAlert className="h-3 w-3" />
             ) : (
-              <CheckCircle2 className="h-3.5 w-3.5" />
+              <CheckCircle2 className="h-3 w-3" />
             )}
             <span>{stageLabel[overall]}</span>
           </span>
         ) : (
-          <span className="font-medium text-[var(--nh-ink)]">
-            {isZh ? 'ONE CORE · 统一推理内核' : isAr ? 'نواة ONE الموحدة' : 'ONE CORE · Reasoning Engine'}
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#2E6B47]/80" aria-hidden="true" />
+            <span>
+              {isZh ? 'ONE CORE · 统一推理内核' : isAr ? 'نواة ONE الموحدة' : 'ONE CORE · Reasoning Engine'}
+            </span>
           </span>
+        )}
+
+        {latestModel && (
+          <>
+            <span aria-hidden="true" className="opacity-45">·</span>
+            <span className="atelier-mono max-w-[160px] truncate text-[10px] text-[var(--ink-archive)]">
+              {latestModel}
+            </span>
+          </>
         )}
 
         {typeof latestDurationMs === 'number' && latestDurationMs > 0 && (
           <>
-            <span aria-hidden="true">·</span>
-            <span className="nh-mono text-[10.5px]">
+            <span aria-hidden="true" className="opacity-45">·</span>
+            <span className="atelier-mono text-[10px] tabular-nums text-[var(--ink-archive)]">
               {latestDurationMs >= 1000
                 ? `${(latestDurationMs / 1000).toFixed(1)}s`
                 : `${Math.round(latestDurationMs)}ms`}
@@ -152,8 +189,8 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
 
         {latestSteps.length > 0 && (
           <>
-            <span aria-hidden="true">·</span>
-            <span className="nh-mono">
+            <span aria-hidden="true" className="opacity-45">·</span>
+            <span className="atelier-mono text-[10px] tabular-nums text-[var(--ink-archive)]">
               {latestSteps.filter((s) => s.status === 'done').length}/{latestSteps.length}{' '}
               {isZh ? '步骤' : isAr ? 'خطوات' : 'steps'}
             </span>
@@ -162,19 +199,19 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
 
         {lastError && (
           <>
-            <span aria-hidden="true">·</span>
-            <span className="truncate max-w-[240px] text-red-600 dark:text-red-400">{lastError}</span>
+            <span aria-hidden="true" className="opacity-45">·</span>
+            <span className="max-w-[240px] truncate text-[#B83B2A]">{lastError}</span>
           </>
         )}
       </div>
 
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="flex shrink-0 items-center gap-3">
         {consent && (
           <button
             type="button"
             onClick={handleToggleWorkspaceContext}
             disabled={toggling}
-            className="inline-flex items-center gap-1 text-[11px] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-stone)] transition-colors hover:text-[var(--ink-primary)] cursor-pointer"
             title={
               isZh
                 ? '切换是否授权 AI 引用个人知识上下文'
@@ -183,7 +220,7 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
           >
             <ShieldCheck
               className={`h-3.5 w-3.5 ${
-                consent.sharePersonalOsWithAi ? 'text-[var(--nh-signal)]' : 'text-[var(--nh-ink-subtle)]'
+                consent.sharePersonalOsWithAi ? 'text-[#2E6B47]' : 'text-[var(--ink-archive)]'
               }`}
             />
             <span>

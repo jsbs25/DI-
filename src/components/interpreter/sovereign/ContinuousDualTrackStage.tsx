@@ -21,7 +21,14 @@ import {
   Star,
   Volume2,
 } from 'lucide-react';
+import type { Language } from '../../../types/index.ts';
 import type { UliAnalyzeArabicResponse } from '../../../services/uli/client.ts';
+import {
+  ClickableSubtitleWords,
+  WordInspectPopover,
+  type WordInspectSavePayload,
+  type WordInspectTarget,
+} from './WordInspectPopover.tsx';
 import {
   GLOBAL_LANGUAGES,
   TARGET_LANGUAGES,
@@ -38,6 +45,7 @@ import {
 } from './types.ts';
 
 export interface ContinuousDualTrackStageProps {
+  lang?: Language;
   coreMode: SovereignCoreMode;
   classroomSubMode: ClassroomSubMode;
   onChangeClassroomSubMode: (sub: ClassroomSubMode) => void;
@@ -69,6 +77,8 @@ export interface ContinuousDualTrackStageProps {
   onSelectCitation: (citationId: string) => void;
   onSpeakParagraph: (para: StitchedParagraph) => void;
   onCaptureVocab: (para: StitchedParagraph) => void;
+  onSaveWord?: (payload: WordInspectSavePayload) => void;
+  onSpeakWord?: (word: string, language: string) => void;
   onBookmarkParagraph: (para: StitchedParagraph, kind: 'highlight' | 'question' | 'action') => void;
   onToggleParagraphRole?: (para: StitchedParagraph) => void;
 }
@@ -184,6 +194,7 @@ function injectInlineCitations(
 }
 
 export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> = ({
+  lang = 'zh',
   coreMode,
   classroomSubMode,
   onChangeClassroomSubMode,
@@ -215,6 +226,8 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
   onSelectCitation,
   onSpeakParagraph,
   onCaptureVocab,
+  onSaveWord,
+  onSpeakWord,
   onBookmarkParagraph,
   onToggleParagraphRole,
 }) => {
@@ -222,6 +235,7 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
   const paraRefs = useRef<Map<string, HTMLElement>>(new Map());
   const userScrolledUpRef = useRef<boolean>(false);
   const [heroInput, setHeroInput] = useState('');
+  const [inspectTarget, setInspectTarget] = useState<WordInspectTarget | null>(null);
 
   const citationsByParagraph = useMemo(() => {
     const map = new Map<
@@ -303,12 +317,23 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     const paraCits = citationsByParagraph.get(para.id) || [];
     const chunks = injectInlineCitations(para.translatedText, paraCits);
     const hasDraft = Boolean(para.isLiveStreaming && (para.draftTranslatedStable || para.draftTranslatedTail));
+    const fullSource = [para.sourceText, para.draftSourceTail].filter(Boolean).join(' ');
+    const fullTranslated = [para.translatedText, para.draftTranslatedStable, para.draftTranslatedTail]
+      .filter(Boolean)
+      .join('');
 
     return (
       <>
         {chunks.map((chunk, ci) => (
           <React.Fragment key={ci}>
-            <span>{chunk.text}</span>
+            <ClickableSubtitleWords
+              text={chunk.text}
+              language={para.targetLanguage}
+              contextSentence={fullTranslated}
+              translationHint={fullSource}
+              sourceId={para.id}
+              onWordClick={setInspectTarget}
+            />
             {chunk.citationsAfter.map((cit) => (
               <sup key={cit.id} className="inline-block ml-0.5 align-super">
                 <button
@@ -329,7 +354,15 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
           <>
             {para.translatedText ? ' ' : ''}
             {para.draftTranslatedStable && (
-              <span className="text-[var(--nh-ink)]">{para.draftTranslatedStable}</span>
+              <ClickableSubtitleWords
+                text={para.draftTranslatedStable}
+                language={para.targetLanguage}
+                contextSentence={fullTranslated}
+                translationHint={fullSource}
+                sourceId={para.id}
+                onWordClick={setInspectTarget}
+                className="text-[var(--nh-ink)]"
+              />
             )}
             {para.draftTranslatedTail && (
               <span className="text-[var(--nh-ink-subtle)] font-normal transition-colors duration-200">
@@ -355,17 +388,32 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
     );
   };
 
-  const renderSourceContent = (para: StitchedParagraph) => (
-    <>
-      {para.sourceText && <span>{para.sourceText}</span>}
-      {para.isLiveStreaming && para.draftSourceTail && (
-        <span className="text-[var(--nh-ink-subtle)] transition-colors duration-200">
-          {para.sourceText ? ' ' : ''}
-          {para.draftSourceTail}
-        </span>
-      )}
-    </>
-  );
+  const renderSourceContent = (para: StitchedParagraph) => {
+    const fullSource = [para.sourceText, para.draftSourceTail].filter(Boolean).join(' ');
+    const fullTranslated = [para.translatedText, para.draftTranslatedStable, para.draftTranslatedTail]
+      .filter(Boolean)
+      .join('');
+    return (
+      <>
+        {para.sourceText && (
+          <ClickableSubtitleWords
+            text={para.sourceText}
+            language={para.sourceLanguage}
+            contextSentence={fullSource}
+            translationHint={fullTranslated}
+            sourceId={para.id}
+            onWordClick={setInspectTarget}
+          />
+        )}
+        {para.isLiveStreaming && para.draftSourceTail && (
+          <span className="text-[var(--nh-ink-subtle)] transition-colors duration-200">
+            {para.sourceText ? ' ' : ''}
+            {para.draftSourceTail}
+          </span>
+        )}
+      </>
+    );
+  };
 
   const renderUliBadgesAndMsa = (para: StitchedParagraph) => {
     const uli = uliAnalysisByParaId[para.id];
@@ -858,6 +906,34 @@ export const ContinuousDualTrackStage: React.FC<ContinuousDualTrackStageProps> =
           </div>
         )}
       </div>
+
+      {/* Word-Level Tap-to-Inspect Popover */}
+      <WordInspectPopover
+        target={inspectTarget}
+        lang={lang}
+        onClose={() => setInspectTarget(null)}
+        onSpeakWord={onSpeakWord}
+        onSaveWord={(payload) => {
+          if (onSaveWord) {
+            onSaveWord(payload);
+            return;
+          }
+          onCaptureVocab({
+            id: payload.sourceId || `word_${Date.now()}`,
+            segmentIds: [],
+            speakerId: 'spk_a',
+            speakerLabel: '',
+            speakerRole: 'self',
+            sourceLanguage: payload.language,
+            targetLanguage: targetLang,
+            sourceText: payload.word,
+            translatedText: payload.meaning || payload.context || '',
+            startMs: 0,
+            endMs: 0,
+            isLiveStreaming: false,
+          });
+        }}
+      />
     </div>
   );
 };

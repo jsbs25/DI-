@@ -39,6 +39,10 @@ export interface ReaderChromeProps {
   curling?: boolean;
   /** Actual active page color, available before the global theme event settles. */
   surfaceColor?: string;
+  /** Optional compact top-bar action pills rendered beside the bookmark button. */
+  topTrailingActions?: React.ReactNode;
+  /** Zen Focus Mode: hides top chrome, footer caption/progress bar, and more button. */
+  zenMode?: boolean;
 }
 
 export const ReaderChrome: React.FC<ReaderChromeProps> = ({
@@ -60,6 +64,8 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
   locale = 'zh',
   curling = false,
   surfaceColor,
+  topTrailingActions,
+  zenMode = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -88,7 +94,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
   return (
     <>
       <header
-        className={`one-reader-chrome__top ${visible ? 'is-visible' : 'is-hidden'} ${curling ? 'is-curling' : ''}`}
+        className={`one-reader-chrome__top ${visible && !zenMode ? 'is-visible' : 'is-hidden'} ${curling ? 'is-curling' : ''}`}
         data-dark={dark ? 'true' : 'false'}
         dir={locale === 'ar' ? 'rtl' : 'ltr'}
         style={{ backgroundColor: surfaceColor || 'var(--one-reader-bg, transparent)', '--one-reader-chrome-surface': surfaceColor || 'var(--one-reader-bg, transparent)' } as React.CSSProperties}
@@ -110,18 +116,21 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onBookmark}
-          className={`one-reader-chrome__round ${bookmarkActive ? 'is-bookmarked' : ''}`}
-          aria-label={locale === 'en' ? 'Bookmark this position' : locale === 'ar' ? 'إضافة إشارة مرجعية' : '添加书签'}
-          title={locale === 'en' ? 'Bookmark' : locale === 'ar' ? 'إشارة مرجعية' : '书签'}
-        >
-          <Bookmark size={18} strokeWidth={1.8} fill={bookmarkActive ? 'currentColor' : 'none'} />
-        </button>
+        <div className="one-reader-chrome__top-end">
+          {topTrailingActions}
+          <button
+            type="button"
+            onClick={onBookmark}
+            className={`one-reader-chrome__round ${bookmarkActive ? 'is-bookmarked' : ''}`}
+            aria-label={locale === 'en' ? 'Bookmark this position' : locale === 'ar' ? 'إضافة إشارة مرجعية' : '添加书签'}
+            title={locale === 'en' ? 'Bookmark' : locale === 'ar' ? 'إشارة مرجعية' : '书签'}
+          >
+            <Bookmark size={18} strokeWidth={1.8} fill={bookmarkActive ? 'currentColor' : 'none'} />
+          </button>
+        </div>
       </header>
 
-      <footer className={`one-reader-chrome__footer ${curling ? 'is-curling' : ''}`} data-dark={dark ? 'true' : 'false'}>
+      <footer className={`one-reader-chrome__footer ${curling ? 'is-curling' : ''} ${zenMode ? 'is-zen' : ''}`} data-dark={dark ? 'true' : 'false'}>
         <div className="one-reader-chrome__caption" aria-live="polite">{caption}</div>
         <div className="one-reader-chrome__progress" style={{ '--reader-progress': `${safeProgress}%` } as React.CSSProperties}>
           <span className="one-reader-chrome__progress-fill" />
@@ -160,7 +169,7 @@ export const ReaderChrome: React.FC<ReaderChromeProps> = ({
         />
       )}
       <div
-        className={`one-reader-chrome__more-anchor ${visible ? 'is-visible' : 'is-hidden'}`}
+        className={`one-reader-chrome__more-anchor ${visible && !zenMode ? 'is-visible' : 'is-hidden'}`}
         data-dark={dark ? 'true' : 'false'}
         dir={locale === 'ar' ? 'rtl' : 'ltr'}
       >

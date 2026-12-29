@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
+  AtSign,
   AudioLines,
   BookMarked,
+  BookOpen,
   Brain,
   Check,
   ChevronDown,
@@ -12,23 +14,30 @@ import {
   Copy,
   Cpu,
   Download,
+  ExternalLink,
   Eye,
+  FileDown,
   FileText,
+  GitBranch,
   Globe,
   Image as ImageIcon,
+  Languages,
   Layers,
   Maximize2,
   Mic,
   MicOff,
   Palette,
   PanelLeft,
+  Pencil,
   Pin,
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   Square,
   SquarePen,
   Trash2,
+  Users,
   Video,
   Volume2,
   Wrench,
@@ -56,6 +65,23 @@ import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
 import { CognitiveMemoryGraph } from './CognitiveMemoryGraph.tsx';
 import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
 import { AiTaskLifecycleBar } from './AiTaskLifecycleBar.tsx';
+import {
+  AiSlashCommandMenu,
+  filterSlashCommands,
+  type SlashCommandItem,
+} from './AiSlashCommandMenu.tsx';
+import {
+  UnifiedContextPicker,
+  buildUnifiedContextPromptPrefix,
+  getContextSourceLabel,
+  type UnifiedContextChip,
+  type UnifiedContextSource,
+} from './UnifiedContextPicker.tsx';
+import {
+  getCodeFileExtension,
+  highlightCodeBody,
+  renderLatexInlineNodes,
+} from './richTextHelpers.tsx';
 import { atelierInkBus } from '../atelier/atelierInkBus.ts';
 import { JarvisSwitchButton } from '../jarvis/JarvisSwitchButton.tsx';
 import { AtelierMindMapCard, InlineVisualShowcaseCard } from './EditorialVisualBlocks.tsx';
@@ -72,6 +98,7 @@ interface AIHubProps {
   onNavigateTab?: (tab: string) => void;
   currentUser?: any;
   onOpenProfile?: () => void;
+  isActive?: boolean;
 }
 
 interface TaskStep {
@@ -205,6 +232,13 @@ interface HubQualityReport {
   lane: string;
 }
 
+interface MessageContextBadge {
+  id: string;
+  source: UnifiedContextSource;
+  title: string;
+  subtitle?: string;
+}
+
 interface HubMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -224,6 +258,7 @@ interface HubMessage {
   ttftMs?: number;
   tokens?: number;
   attachments?: MessageAttachmentBadge[];
+  contextBadges?: MessageContextBadge[];
   recalledMemoryCount?: number;
   savedMemories?: string[];
   qualityReport?: HubQualityReport;
@@ -329,7 +364,101 @@ function loadSavedHubVoice(): HubVoiceName {
   return 'Charon';
 }
 
-export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, onNavigateTab, memberNumber, currentUser }) => {
+const REASONING_MODE_OPTIONS: ReadonlyArray<{
+  id: HubEngineMode;
+  zh: string;
+  en: string;
+  zhDesc: string;
+  enDesc: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: 'auto', zh: '智能自动', en: 'Auto', zhDesc: '自动识别意图并调度最优引擎', enDesc: 'Auto-route to the optimal frontier lane', icon: Sparkles },
+  { id: 'fast', zh: '极速响应', en: 'Fast', zhDesc: '毫秒级直出，适合轻量问答', enDesc: 'Ultra-low latency for rapid answers', icon: Zap },
+  { id: 'think', zh: '深度思考', en: 'Deep Think', zhDesc: 'System-2 链式推理、数学证明与严密剖析', enDesc: 'System-2 chain-of-thought & formal proofs', icon: Brain },
+  { id: 'research', zh: '深度研究', en: 'Deep Research', zhDesc: '多源联网检索与权威引用交叉核验', enDesc: 'Multi-source web research with citations', icon: Globe },
+  { id: 'build', zh: '代码画布', en: 'Code Canvas', zhDesc: '生成可交互 React / HTML / SVG 实时预览', enDesc: 'Interactive React / HTML / SVG live preview', icon: Code2 },
+  { id: 'council', zh: '智核议会', en: 'Council', zhDesc: '多视角智核两轮圆桌交锋辩论', enDesc: 'Multi-perspective roundtable debate', icon: Users },
+  { id: 'futures', zh: '未来推演', en: 'Futures', zhDesc: '三条 1Y / 5Y 平行分叉情景推演', enDesc: '3 parallel 1Y / 5Y branching timelines', icon: GitBranch },
+  { id: 'draw', zh: '艺术绘图', en: 'Draw', zhDesc: '高清多风格画作与海报生成', enDesc: 'High-res editorial & art generation', icon: Palette },
+];
+
+const CURATED_PROMPT_TEMPLATES: ReadonlyArray<{
+  id: string;
+  zhTitle: string;
+  enTitle: string;
+  zhSubtitle: string;
+  enSubtitle: string;
+  mode: HubEngineMode;
+  zhPrompt: string;
+  enPrompt: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  {
+    id: 'paper',
+    zhTitle: '学术论文深度精读',
+    enTitle: 'Academic Paper Analysis',
+    zhSubtitle: '核心贡献、方法论、实验局限与批判性评估',
+    enSubtitle: 'Contributions, methodology, limitations & critique',
+    mode: 'think',
+    zhPrompt: '请以顶级期刊审稿人视角深度剖析以下论文/主题：\n1. 核心问题与原创贡献\n2. 方法论架构与关键公式推导\n3. 实验证据强度与潜在局限\n4. 可落地延伸方向\n\n主题或正文：',
+    enPrompt: 'Analyze the following paper/topic as a top-tier peer reviewer:\n1. Core problem & original contributions\n2. Methodology & key mathematical derivations\n3. Experimental rigor & limitations\n4. Actionable follow-up directions\n\nTopic or excerpt: ',
+    icon: BookOpen,
+  },
+  {
+    id: 'legal_biz_translate',
+    zhTitle: '法律与商务双语精译',
+    enTitle: 'Bilingual Legal / Business Translation',
+    zhSubtitle: '信达雅对照译文 + 关键术语表 + 风险条款提示',
+    enSubtitle: 'Side-by-side precision translation + glossary + clause notes',
+    mode: 'writing',
+    zhPrompt: '请将以下法律/商务文本进行专业中英双语精译，输出：\n1. 逐段对照译文（保留条款严谨性）\n2. 关键专业术语对照表\n3. 潜在歧义或风险措辞批注\n\n原文：',
+    enPrompt: 'Translate the following legal/business text with publication-grade precision:\n1. Clause-by-clause bilingual translation\n2. Key terminology glossary\n3. Notes on potential ambiguity or legal risk\n\nSource text: ',
+    icon: Languages,
+  },
+  {
+    id: 'react_svg_builder',
+    zhTitle: '交互式 React / SVG 应用构建',
+    enTitle: 'Interactive React / SVG App Builder',
+    zhSubtitle: '单文件可运行组件，自动在右侧画布实时预览',
+    enSubtitle: 'Self-contained component rendered live in Canvas',
+    mode: 'build',
+    zhPrompt: '请编写一个高审美、可直接运行的交互式 React 组件（使用 Tailwind CSS，无需外部依赖），并在右侧实时画布渲染预览。需求：',
+    enPrompt: 'Build a refined, self-contained interactive React component (Tailwind CSS, zero external imports) for live Canvas preview. Specification: ',
+    icon: Code2,
+  },
+  {
+    id: 'arabic_coach',
+    zhTitle: '阿拉伯语词根与语法导师',
+    enTitle: 'Arabic Root & Grammar Coach',
+    zhSubtitle: '三辅音词根 (جذر)、词形变化 (وزن)、现代标准语与方言对比',
+    enSubtitle: 'Trilateral roots, wazn morphology, MSA vs dialect',
+    mode: 'think',
+    zhPrompt: '请作为阿拉伯语语言学导师解析以下词汇/句子：\n1. 完整标音（تشكيل）与逐词语法成分（إعراب）\n2. 核心三辅音词根（جذر）与同根高频衍生词家族\n3. 现代标准语（فصحى）与黎凡特/海湾常用口语表达对比\n4. 2个地道例句\n\n词句：',
+    enPrompt: 'Act as an Arabic linguistics coach and break down the following word/sentence:\n1. Full tashkeel (vocalisation) & grammatical roles (i‘rab)\n2. Trilateral root (jadhr) & high-frequency derived word family\n3. MSA (Fusha) vs Levantine/Gulf spoken usage\n4. 2 authentic example sentences\n\nWord or sentence: ',
+    icon: Sparkles,
+  },
+  {
+    id: 'deep_market_research',
+    zhTitle: '行业与技术深度调研',
+    enTitle: 'Deep Market & Tech Research',
+    zhSubtitle: '实时多源检索、竞品矩阵、量化数据与原始出处',
+    enSubtitle: 'Live multi-source search, comparison matrix & citations',
+    mode: 'research',
+    zhPrompt: '请进行多源深度调研并附带权威来源引用：\n1. 行业现状与核心驱动趋势\n2. 关键玩家与技术路线对比表\n3. 商业化瓶颈与未来 1-3 年演化预判\n\n调研课题：',
+    enPrompt: 'Conduct multi-source deep research with verified citations:\n1. Current landscape & key drivers\n2. Comparative matrix of major players & architectures\n3. Bottlenecks & 1–3 year outlook\n\nResearch topic: ',
+    icon: Globe,
+  },
+];
+
+export const AIHub: React.FC<AIHubProps> = ({
+  lang,
+  onBack,
+  onOpenBrowserUrl,
+  onNavigateTab,
+  memberNumber,
+  currentUser,
+  isActive = true,
+}) => {
   const isZh = lang === 'zh';
   const desktopEvents = useJarvisDesktopEvents();
 
@@ -387,7 +516,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   const [expandedThinkIds, setExpandedThinkIds] = useState<Record<string, boolean>>({});
   const [lightboxImage, setLightboxImage] = useState<GeneratedHubImageItem | null>(null);
   const [failedGeneratedImages, setFailedGeneratedImages] = useState<Record<string, boolean>>({});
-  const [composerOpen, setComposerOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(true);
+  const [attachedContexts, setAttachedContexts] = useState<UnifiedContextChip[]>([]);
+  const [contextPickerOpen, setContextPickerOpen] = useState(false);
+  const [contextPickerQuery, setContextPickerQuery] = useState('');
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [slashIndex, setSlashIndex] = useState(0);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [editingDraft, setEditingDraft] = useState('');
+
+  const slashCommands = useMemo(() => filterSlashCommands(promptInput), [promptInput]);
+  const attachedContextIds = useMemo(
+    () => new Set(attachedContexts.map((c) => c.id)),
+    [attachedContexts]
+  );
+
+  useEffect(() => {
+    setSlashIndex(0);
+  }, [slashCommands.length, promptInput]);
 
   const chatEndRef = useRef<HTMLDivElement>(null);
   const chatScrollRef = useRef<HTMLDivElement>(null);
@@ -498,16 +645,25 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     };
   }, []);
 
-  // Close + popover on outside click or Escape
+  // Close composer popovers on outside click or Escape (strictly guarded by isActive)
+  const anyComposerPopoverOpen = plusMenuOpen || modeMenuOpen || templateMenuOpen || contextPickerOpen;
   useEffect(() => {
-    if (!plusMenuOpen) return;
+    if (!isActive || !anyComposerPopoverOpen) return;
     const handlePointerDown = (e: MouseEvent) => {
       if (plusContainerRef.current && !plusContainerRef.current.contains(e.target as Node)) {
         setPlusMenuOpen(false);
+        setModeMenuOpen(false);
+        setTemplateMenuOpen(false);
+        setContextPickerOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPlusMenuOpen(false);
+      if (e.key === 'Escape') {
+        setPlusMenuOpen(false);
+        setModeMenuOpen(false);
+        setTemplateMenuOpen(false);
+        setContextPickerOpen(false);
+      }
     };
     window.addEventListener('mousedown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -515,17 +671,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       window.removeEventListener('mousedown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [plusMenuOpen]);
+  }, [isActive, anyComposerPopoverOpen]);
 
-  // Close lightbox on Escape
+  // Close lightbox on Escape (strictly guarded by isActive)
   useEffect(() => {
-    if (!lightboxImage) return;
+    if (!isActive || !lightboxImage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setLightboxImage(null);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxImage]);
+  }, [isActive, lightboxImage]);
 
   // Auto-resize composer textarea cleanly
   useEffect(() => {
@@ -726,17 +882,38 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     }
   };
 
+  const handleToggleContextChip = useCallback((chip: UnifiedContextChip) => {
+    setAttachedContexts((prev) => {
+      const exists = prev.some((c) => c.id === chip.id);
+      if (exists) return prev.filter((c) => c.id !== chip.id);
+      return [...prev.slice(-5), chip];
+    });
+    // Strip trailing "@query" trigger if user opened picker by typing @
+    setPromptInput((prev) => prev.replace(/(^|\s)@[^\s]*$/, '$1'));
+  }, []);
+
+  const handleRemoveContextChip = useCallback((id: string) => {
+    setAttachedContexts((prev) => prev.filter((c) => c.id !== id));
+  }, []);
+
   const handleSend = useCallback(
     async (
       overridePrompt?: string,
-      opts?: { modeOverride?: HubEngineMode; replaceLastAssistant?: boolean; voiceMode?: boolean },
+      opts?: {
+        modeOverride?: HubEngineMode;
+        replaceLastAssistant?: boolean;
+        voiceMode?: boolean;
+        truncateFromMessageId?: string;
+        contextChipsOverride?: UnifiedContextChip[];
+      },
     ): Promise<string> => {
       const rawText = (overridePrompt ?? promptInput).trim();
       const pendingMedia = overridePrompt ? [] : composerMedia;
+      const pendingContexts = opts?.contextChipsOverride ?? (overridePrompt ? [] : attachedContexts);
       if ((!rawText && pendingMedia.length === 0) || isStreaming) return '';
 
       // Natural-language UI intent execution (hidden tools invoked effortlessly via plain speech/text)
-      if (rawText && pendingMedia.length === 0 && rawText.length <= 42) {
+      if (rawText && pendingMedia.length === 0 && pendingContexts.length === 0 && rawText.length <= 42) {
         if (/^(帮我|请)?(打开|查看|看看|显示|进入).*(记忆星图|认知星图|记忆图谱|memory\s*graph)/i.test(rawText)) {
           if (!overridePrompt) setPromptInput('');
           setRightFullscreen(false);
@@ -761,12 +938,12 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         }
         if (/^(帮我|请)?(打开|开始|进入).*(语音对话|实时语音|voice\s*chat)/i.test(rawText)) {
           if (!overridePrompt) setPromptInput('');
-          openVoiceChat();
+          openVoiceChatRef.current();
           return '';
         }
         if (/^(新建对话|重新开始对话|清空当前对话|new\s*chat)$/i.test(rawText)) {
           if (!overridePrompt) setPromptInput('');
-          handleNewSession();
+          handleNewSessionRef.current();
           return '';
         }
       }
@@ -790,6 +967,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       }
       const activeMode = inferredMode;
       const replaceLastAssistant = Boolean(opts?.replaceLastAssistant);
+      const truncateFromId = opts?.truncateFromMessageId;
 
       const userTurnId = `usr_${Date.now().toString(36)}`;
       const assistantTurnId = `ast_${(Date.now() + 1).toString(36)}`;
@@ -812,6 +990,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 previewUrl: m.previewUrl,
               }))
             : undefined,
+        contextBadges:
+          pendingContexts.length > 0
+            ? pendingContexts.map((c) => ({
+                id: c.id,
+                source: c.source,
+                title: c.title,
+                subtitle: c.subtitle,
+              }))
+            : undefined,
       };
 
       const placeholderAssistant: HubMessage = {
@@ -822,19 +1009,28 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
         steps: [],
       };
 
-      const baseMessages = replaceLastAssistant
-        ? activeSession.messages.slice(
-            0,
-            activeSession.messages.length > 0 && activeSession.messages[activeSession.messages.length - 1].role === 'assistant'
-              ? activeSession.messages.length - 1
-              : activeSession.messages.length,
-          )
-        : activeSession.messages;
+      let baseMessages = activeSession.messages;
+      if (truncateFromId) {
+        const cutIdx = activeSession.messages.findIndex((m) => m.id === truncateFromId);
+        if (cutIdx >= 0) {
+          baseMessages = activeSession.messages.slice(0, cutIdx);
+        }
+      } else if (replaceLastAssistant) {
+        baseMessages = activeSession.messages.slice(
+          0,
+          activeSession.messages.length > 0 && activeSession.messages[activeSession.messages.length - 1].role === 'assistant'
+            ? activeSession.messages.length - 1
+            : activeSession.messages.length,
+        );
+      }
 
       const priorHistory = baseMessages.slice(-14).map((m) => ({
         role: m.role,
         content: m.content,
       }));
+
+      const contextPrefix = buildUnifiedContextPromptPrefix(pendingContexts);
+      const effectivePromptForStream = contextPrefix ? `${contextPrefix}${rawText}` : rawText;
 
       const attachmentTextBlocks = pendingMedia
         .filter((m) => m.textContent)
@@ -854,25 +1050,36 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       if (!overridePrompt) {
         setPromptInput('');
         setComposerMedia([]);
+        setAttachedContexts([]);
         if (inputRef.current) inputRef.current.style.height = 'auto';
       }
       setPlusMenuOpen(false);
+      setModeMenuOpen(false);
+      setTemplateMenuOpen(false);
+      setContextPickerOpen(false);
 
       const sessionTitleSeed =
-        rawText || pendingMedia[0]?.name || (isZh ? '新对话' : 'New Chat');
+        rawText || pendingMedia[0]?.name || pendingContexts[0]?.title || (isZh ? '新对话' : 'New Chat');
 
       updateActiveSession((sess) => {
-        const nextMsgs = replaceLastAssistant
-          ? [
-              ...sess.messages.slice(
-                0,
-                sess.messages.length > 0 && sess.messages[sess.messages.length - 1].role === 'assistant'
-                  ? sess.messages.length - 1
-                  : sess.messages.length,
-              ),
-              placeholderAssistant,
-            ]
-          : [...sess.messages, userMsg, placeholderAssistant];
+        let nextMsgs: HubMessage[];
+        if (truncateFromId) {
+          const cutIdx = sess.messages.findIndex((m) => m.id === truncateFromId);
+          const prefix = cutIdx >= 0 ? sess.messages.slice(0, cutIdx) : sess.messages;
+          nextMsgs = [...prefix, userMsg, placeholderAssistant];
+        } else if (replaceLastAssistant) {
+          nextMsgs = [
+            ...sess.messages.slice(
+              0,
+              sess.messages.length > 0 && sess.messages[sess.messages.length - 1].role === 'assistant'
+                ? sess.messages.length - 1
+                : sess.messages.length,
+            ),
+            placeholderAssistant,
+          ];
+        } else {
+          nextMsgs = [...sess.messages, userMsg, placeholderAssistant];
+        }
         return {
           ...sess,
           title: sess.messages.length === 0 ? sessionTitleSeed.slice(0, 28) : sess.title,
@@ -900,7 +1107,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           },
           signal: controller.signal,
           body: JSON.stringify({
-            prompt: rawText,
+            prompt: effectivePromptForStream,
             history: priorHistory,
             mode: activeMode,
             webSearch: webSearchMode,
@@ -1232,6 +1439,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     [
       promptInput,
       composerMedia,
+      attachedContexts,
       isStreaming,
       isZh,
       profileKey,
@@ -1239,13 +1447,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       webSearchMode,
       drawAspectRatio,
       drawStylePreset,
+      selectedCitizen,
+      onNavigateTab,
       activeSession.messages,
       activeSession.id,
       updateActiveSession,
+      scrollChatToBottom,
     ]
   );
 
-  const handleNewSession = () => {
+  const handleNewSession = useCallback(() => {
     const fresh = createEmptySession(isZh ? '新对话' : 'New Chat');
     setSessions((prev) => [fresh, ...prev].slice(0, 25));
     setActiveSessionId(fresh.id);
@@ -1256,7 +1467,102 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     setBrowserActiveUrl('');
     setArtifacts([]);
     setActiveArtifactId('');
-  };
+    setAttachedContexts([]);
+    setEditingMsgId(null);
+  }, [isZh]);
+
+  const handleExportMarkdown = useCallback(() => {
+    if (activeSession.messages.length === 0) return;
+    const lines: string[] = [
+      `# ${activeSession.title}`,
+      '',
+      `> Exported from EARTH ONE AI Center · ${new Date().toLocaleString()}`,
+      '',
+    ];
+    for (const msg of activeSession.messages) {
+      if (msg.role === 'user') {
+        lines.push(`## ${isZh ? '提问' : 'User'}${msg.timestamp ? ` (${msg.timestamp})` : ''}`);
+        if (msg.contextBadges && msg.contextBadges.length > 0) {
+          lines.push(
+            `_${isZh ? '附带上下文' : 'Attached Context'}: ${msg.contextBadges.map((c) => `${getContextSourceLabel(c.source, isZh)} ${c.title}`).join(', ')}_`,
+            ''
+          );
+        }
+        lines.push(msg.content || '', '');
+      } else {
+        const metaParts = [
+          msg.model,
+          msg.durationMs ? `${(msg.durationMs / 1000).toFixed(1)}s` : '',
+          msg.tokens ? `${msg.tokens} tokens` : '',
+        ].filter(Boolean);
+        lines.push(`## ONE AI${metaParts.length ? ` · ${metaParts.join(' · ')}` : ''}`);
+        const { thought, answer } = extractThinkSection(msg.content);
+        const fullThought = (msg.thinking || thought || '').trim();
+        if (fullThought) {
+          lines.push(`<details>\n<summary>${isZh ? '思考轨迹' : 'Reasoning Trace'}</summary>\n\n${fullThought}\n\n</details>`, '');
+        }
+        lines.push(answer || msg.content || '', '');
+        if (msg.sources && msg.sources.length > 0) {
+          lines.push(`### ${isZh ? '参考来源' : 'Sources'}`);
+          msg.sources.forEach((s) => {
+            lines.push(`- [${s.index}] [${s.title}](${s.url})`);
+          });
+          lines.push('');
+        }
+      }
+      lines.push('---', '');
+    }
+    const mdText = lines.join('\n');
+    const blob = new Blob([mdText], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(activeSession.title || 'one-ai-chat').replace(/[^\w\u4e00-\u9fa5-]+/g, '_')}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [activeSession, isZh]);
+
+  const handleSelectSlashCommand = useCallback(
+    (item: SlashCommandItem) => {
+      if (item.action.kind === 'clear') {
+        setPromptInput('');
+        handleNewSession();
+        return;
+      }
+      if (item.action.kind === 'prefill') {
+        if (item.action.hubMode) {
+          setEngineMode(item.action.hubMode);
+        } else if (item.action.mode === 'research') {
+          setEngineMode('research');
+        } else if (item.action.mode === 'deep') {
+          setEngineMode('think');
+        } else if (item.action.mode === 'code') {
+          setEngineMode('build');
+        }
+        const prefillText = isZh ? item.action.zhText : item.action.enText;
+        setPromptInput(prefillText);
+        window.requestAnimationFrame(() => inputRef.current?.focus());
+        return;
+      }
+      if (item.action.kind === 'studio') {
+        setPromptInput('');
+        setRightFullscreen(false);
+        setRightPane(item.action.tab === 'health' ? 'refinery' : 'core');
+        setRightOpen(true);
+        return;
+      }
+      if (item.action.kind === 'surface') {
+        setPromptInput('');
+        setRightFullscreen(false);
+        setRightPane(item.action.surface === 'vm' ? 'graph' : 'refinery');
+        setRightOpen(true);
+      }
+    },
+    [handleNewSession, isZh]
+  );
+
+  const handleNewSessionRef = useRef(handleNewSession);
+  handleNewSessionRef.current = handleNewSession;
 
   const handleDeleteSession = (id: string) => {
     setSessions((prev) => {
@@ -1846,6 +2152,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     void startLiveVoiceSession(voiceChatVoiceRef.current);
   };
 
+  const openVoiceChatRef = useRef(openVoiceChat);
+  openVoiceChatRef.current = openVoiceChat;
+
   const handleSelectHubVoice = (nextVoice: HubVoiceName) => {
     setVoiceChatVoice(nextVoice);
     voiceChatVoiceRef.current = nextVoice;
@@ -1923,12 +2232,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   };
 
   useEffect(() => {
-    const activeClearance = composerOpen || composerMedia.length > 0 ? 92 : 0;
+    if (!isActive) return;
+    const activeClearance = !isEmptyState ? 116 : 0;
     atelierInkBus.setState({ bottomClearancePx: activeClearance });
     return () => {
       atelierInkBus.setState({ bottomClearancePx: 0 });
     };
-  }, [composerOpen, composerMedia.length]);
+  }, [isActive, isEmptyState]);
 
   useEffect(() => {
     return () => {
@@ -1939,7 +2249,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     };
   }, [stopLiveVoiceSession, stopVoiceChatRecognition]);
 
-  // Consume prompts dispatched from Home's Unified Neural Command Axis
+  // Consume prompts dispatched from Home's Unified Neural Command Axis & Cmd+K CommandPalette
   const handleSendRef = useRef(handleSend);
   handleSendRef.current = handleSend;
 
@@ -1957,21 +2267,26 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
     };
     consumePending();
     const onDispatch = (e: Event) => {
-      const detail = (e as CustomEvent<{ prompt?: string }>).detail;
+      const detail = (e as CustomEvent<{ prompt?: string; mode?: HubEngineMode }>).detail;
       const text = detail?.prompt?.trim();
       if (text) {
         try {
           window.sessionStorage.removeItem('one_ai_pending_prompt');
         } catch {}
-        void handleSendRef.current(text);
+        void handleSendRef.current(text, detail?.mode ? { modeOverride: detail.mode } : undefined);
       }
     };
     window.addEventListener('one-ai-dispatch', onDispatch);
-    return () => window.removeEventListener('one-ai-dispatch', onDispatch);
+    window.addEventListener('one:ai:quick-prompt', onDispatch);
+    return () => {
+      window.removeEventListener('one-ai-dispatch', onDispatch);
+      window.removeEventListener('one:ai:quick-prompt', onDispatch);
+    };
   }, []);
 
-  // Sync live status & interactive bottom voice/text dock callbacks
+  // Sync live status & interactive bottom voice/text dock callbacks (strictly guarded by isActive)
   useEffect(() => {
+    if (!isActive) return;
     atelierInkBus.setState({
       isLive: Boolean(isStreaming || isListening || voiceChatOpen),
       pillLabelOverride: isStreaming
@@ -1980,7 +2295,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           : 'Generating · Tap to stop'
         : '',
     });
-  }, [isStreaming, isListening, voiceChatOpen, isZh]);
+    return () => {
+      atelierInkBus.setState({
+        isLive: false,
+        pillLabelOverride: '',
+      });
+    };
+  }, [isActive, isStreaming, isListening, voiceChatOpen, isZh]);
 
   const stopStreamRef = useRef<() => void>(() => {});
   const isStreamingRef = useRef(isStreaming);
@@ -1990,6 +2311,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   });
 
   useEffect(() => {
+    if (!isActive) return;
     let voiceActive = false;
     let voiceStopping = false;
     let voiceCancelled = false;
@@ -2233,13 +2555,13 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       } catch {}
       atelierVoiceRecRef.current = null;
     };
-  }, [isZh, lang]);
+  }, [isActive, isZh, lang]);
 
-  // Subtle ink touch when response starts streaming
+  // Subtle ink touch when response starts streaming (strictly guarded by isActive)
   useEffect(() => {
-    if (!isStreaming) return;
+    if (!isActive || !isStreaming) return;
     atelierInkBus.launchInkToElement(latestAnswerElRef.current, 2);
-  }, [isStreaming]);
+  }, [isActive, isStreaming]);
 
   const handleCopy = async (id: string, text: string) => {
     try {
@@ -2256,32 +2578,63 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
   }, [sessions, sessionSearch]);
 
   const canSend = Boolean(promptInput.trim() || composerMedia.length > 0);
+  const currentModeOption = useMemo(
+    () => REASONING_MODE_OPTIONS.find((m) => m.id === engineMode) || REASONING_MODE_OPTIONS[0],
+    [engineMode]
+  );
+  const CurrentModeIcon = currentModeOption.icon;
 
   const composerElement = (
-    <div ref={plusContainerRef} className="relative w-full">
-      {/* + Popover Menu: Strictly Files, Photos, Videos ONLY */}
+    <div ref={plusContainerRef} className="relative w-full text-left">
+      {/* Slash Command Palette (when input starts with /) */}
+      {slashCommands.length > 0 && (
+        <AiSlashCommandMenu
+          items={slashCommands}
+          selectedIndex={Math.min(slashIndex, Math.max(0, slashCommands.length - 1))}
+          isZh={isZh}
+          onSelect={handleSelectSlashCommand}
+          onHover={setSlashIndex}
+        />
+      )}
+
+      {/* Cross-Site Unified @ Context Picker */}
+      {contextPickerOpen && (
+        <UnifiedContextPicker
+          lang={lang}
+          open={contextPickerOpen}
+          initialQuery={contextPickerQuery}
+          attachedIds={attachedContextIds}
+          onToggleChip={handleToggleContextChip}
+          onClose={() => {
+            setContextPickerOpen(false);
+            window.requestAnimationFrame(() => inputRef.current?.focus());
+          }}
+        />
+      )}
+
+      {/* + Popover Menu: Files, Photos, Videos */}
       {plusMenuOpen && (
         <div
           role="menu"
-          className="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-xl border border-[var(--nh-border-strong)] bg-[var(--nh-surface)] p-1.5 shadow-lg"
+          className="absolute bottom-full left-0 z-30 mb-2 w-48 rounded-xl border border-[var(--hairline-strong)] bg-[#FCFBF8] p-1.5 shadow-[0_14px_38px_rgba(20,20,19,0.12)]"
         >
           <button
             type="button"
             role="menuitem"
             onClick={() => docInputRef.current?.click()}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[var(--nh-ink)] transition-colors hover:bg-[var(--nh-surface-muted)] cursor-pointer"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[var(--ink-primary)] transition-colors hover:bg-[#EAE8E1]/65 cursor-pointer"
           >
-            <FileText className="h-4 w-4 text-[var(--nh-ink-muted)]" />
-            <span>{isZh ? '添加文件' : 'Add files'}</span>
+            <FileText className="h-3.5 w-3.5 text-[var(--ink-stone)]" />
+            <span>{isZh ? '添加文件 / 代码' : 'Add files / code'}</span>
           </button>
 
           <button
             type="button"
             role="menuitem"
             onClick={() => imageInputRef.current?.click()}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[var(--nh-ink)] transition-colors hover:bg-[var(--nh-surface-muted)] cursor-pointer"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[var(--ink-primary)] transition-colors hover:bg-[#EAE8E1]/65 cursor-pointer"
           >
-            <ImageIcon className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+            <ImageIcon className="h-3.5 w-3.5 text-[var(--ink-stone)]" />
             <span>{isZh ? '添加图片' : 'Add photos'}</span>
           </button>
 
@@ -2289,11 +2642,106 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             type="button"
             role="menuitem"
             onClick={() => videoInputRef.current?.click()}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm text-[var(--nh-ink)] transition-colors hover:bg-[var(--nh-surface-muted)] cursor-pointer"
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs text-[var(--ink-primary)] transition-colors hover:bg-[#EAE8E1]/65 cursor-pointer"
           >
-            <Video className="h-4 w-4 text-[var(--nh-ink-muted)]" />
+            <Video className="h-3.5 w-3.5 text-[var(--ink-stone)]" />
             <span>{isZh ? '添加视频' : 'Add videos'}</span>
           </button>
+        </div>
+      )}
+
+      {/* Reasoning Mode Selector Popover */}
+      {modeMenuOpen && (
+        <div
+          role="menu"
+          className="absolute bottom-full left-0 z-30 mb-2 w-72 rounded-xl border border-[var(--hairline-strong)] bg-[#FCFBF8] p-1.5 shadow-[0_14px_38px_rgba(20,20,19,0.12)]"
+        >
+          <div className="px-2.5 py-1 atelier-mono text-[9.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+            {isZh ? '选择推理与创作模式' : 'Reasoning & Frontier Mode'}
+          </div>
+          <div className="mt-0.5 space-y-0.5">
+            {REASONING_MODE_OPTIONS.map((opt) => {
+              const Icon = opt.icon;
+              const active = engineMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setEngineMode(opt.id);
+                    setModeMenuOpen(false);
+                    inputRef.current?.focus();
+                  }}
+                  className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#141413] text-[#F4F3EE]'
+                      : 'text-[var(--ink-primary)] hover:bg-[#EAE8E1]/65'
+                  }`}
+                >
+                  <Icon
+                    className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${
+                      active ? 'text-[#F4F3EE]' : 'text-[var(--ink-stone)]'
+                    }`}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium leading-tight">
+                      {isZh ? opt.zh : opt.en}
+                    </div>
+                    <div
+                      className={`mt-0.5 text-[10.5px] leading-snug ${
+                        active ? 'text-[#F4F3EE]/75' : 'text-[var(--ink-stone)]'
+                      }`}
+                    >
+                      {isZh ? opt.zhDesc : opt.enDesc}
+                    </div>
+                  </div>
+                  {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Curated Prompt Templates Popover */}
+      {templateMenuOpen && (
+        <div
+          role="menu"
+          className="absolute bottom-full left-0 z-30 mb-2 w-[340px] max-w-[90vw] rounded-xl border border-[var(--hairline-strong)] bg-[#FCFBF8] p-1.5 shadow-[0_14px_38px_rgba(20,20,19,0.12)]"
+        >
+          <div className="px-2.5 py-1 atelier-mono text-[9.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+            {isZh ? '精选专业指令模板' : 'Curated Prompt Templates'}
+          </div>
+          <div className="mt-0.5 space-y-0.5">
+            {CURATED_PROMPT_TEMPLATES.map((tpl) => {
+              const Icon = tpl.icon;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setEngineMode(tpl.mode);
+                    setPromptInput(isZh ? tpl.zhPrompt : tpl.enPrompt);
+                    setTemplateMenuOpen(false);
+                    window.requestAnimationFrame(() => inputRef.current?.focus());
+                  }}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-[var(--ink-primary)] transition-colors hover:bg-[#EAE8E1]/65 cursor-pointer"
+                >
+                  <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#B83B2A]" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[12px] font-medium leading-tight">
+                      {isZh ? tpl.zhTitle : tpl.enTitle}
+                    </div>
+                    <div className="mt-0.5 truncate text-[11px] text-[var(--ink-stone)]">
+                      {isZh ? tpl.zhSubtitle : tpl.enSubtitle}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -2324,20 +2772,45 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
       />
 
       {composerNotice && (
-        <div className="mb-2 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] px-3 py-1.5 text-xs text-[var(--nh-ink-muted)]">
+        <div className="mb-2 rounded-lg border border-[var(--hairline)] bg-[#F8F7F3] px-3 py-1.5 text-xs text-[var(--ink-stone)]">
           {composerNotice}
         </div>
       )}
 
-      {/* Transparent Floating Command Composer (zero opaque box, text glides cleanly behind) */}
-      <div className="rounded-2xl border border-[#141413]/20 bg-transparent px-3 py-2 backdrop-blur-[4px] transition-colors focus-within:border-[#141413]/55">
+      {/* Always-Visible Elevated Atelier Smart Composer */}
+      <div className="rounded-2xl border border-[#141413]/18 bg-[#FCFBF8]/95 px-3 pt-2.5 pb-2 shadow-[0_6px_28px_rgba(20,20,19,0.07)] backdrop-blur-md transition-all focus-within:border-[#141413]/45 focus-within:shadow-[0_10px_36px_rgba(20,20,19,0.10)]">
+        {/* Attached Cross-Site @ Context Chips Row */}
+        {attachedContexts.length > 0 && (
+          <div className="mb-2 flex flex-wrap gap-1.5 px-1">
+            {attachedContexts.map((chip) => (
+              <span
+                key={chip.id}
+                className="inline-flex max-w-[240px] items-center gap-1.5 rounded-lg border border-[#B83B2A]/25 bg-[#B83B2A]/[0.06] px-2 py-0.5 text-[11.5px] text-[var(--ink-primary)]"
+              >
+                <span className="atelier-mono shrink-0 text-[10px] font-medium text-[#B83B2A]">
+                  {getContextSourceLabel(chip.source, isZh)}
+                </span>
+                <span className="truncate">{chip.title}</span>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveContextChip(chip.id)}
+                  aria-label={isZh ? '移除上下文' : 'Remove context'}
+                  className="shrink-0 text-[var(--ink-stone)] hover:text-[#B83B2A] cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {/* Pending Photo / Video / File Preview Row */}
         {composerMedia.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2 px-1 pt-0.5">
             {composerMedia.map((item) => (
               <div
                 key={item.id}
-                className="group relative flex items-center gap-2 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] overflow-hidden"
+                className="group relative flex items-center gap-2 overflow-hidden rounded-lg border border-[var(--hairline-strong)] bg-[#F4F3EE]"
               >
                 {item.kind === 'image' && item.previewUrl ? (
                   <img
@@ -2358,8 +2831,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     </span>
                   </div>
                 ) : (
-                  <div className="flex max-w-[190px] items-center gap-2 px-3 py-2 text-xs text-[var(--nh-ink)]">
-                    <FileText className="h-4 w-4 shrink-0 text-[var(--nh-ink-muted)]" />
+                  <div className="flex max-w-[190px] items-center gap-2 px-3 py-2 text-xs text-[var(--ink-primary)]">
+                    <FileText className="h-4 w-4 shrink-0 text-[var(--ink-stone)]" />
                     <span className="truncate">{item.name}</span>
                   </div>
                 )}
@@ -2368,7 +2841,7 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                   type="button"
                   onClick={() => removeComposerItem(item.id)}
                   aria-label="Remove attachment"
-                  className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white opacity-90 transition hover:bg-black"
+                  className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-black/65 text-white opacity-90 transition hover:bg-black cursor-pointer"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -2377,62 +2850,221 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
           </div>
         )}
 
-        <div className="flex items-end gap-2">
-          <button
-            type="button"
-            onClick={() => setPlusMenuOpen((v) => !v)}
-            aria-expanded={plusMenuOpen}
-            aria-label={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
-            className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer ${
-              plusMenuOpen
-                ? 'bg-[#141413]/85 text-[#F4F3EE]'
-                : 'bg-transparent text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)]'
-            }`}
-          >
-            <Plus className={`h-4.5 w-4.5 transition-transform duration-150 ${plusMenuOpen ? 'rotate-45' : ''}`} />
-          </button>
+        {/* Primary Textarea */}
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={promptInput}
+          onChange={(e) => {
+            const val = e.target.value;
+            setPromptInput(val);
+            const el = e.currentTarget;
+            el.style.height = 'auto';
+            el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
 
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={promptInput}
-            onChange={(e) => {
-              setPromptInput(e.target.value);
-              const el = e.currentTarget;
-              el.style.height = 'auto';
-              el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void handleSend();
-              }
-            }}
-            placeholder={
-              engineMode === 'draw'
-                ? isZh
-                  ? '描述想绘制的画面…'
-                  : 'Describe the artwork…'
-                : isZh
-                  ? '输入任何想法…'
-                  : 'Ask anything…'
+            // Open Unified @ Context Picker when user types "@" at start or after space
+            const atMatch = val.match(/(?:^|\s)@([^\s]*)$/);
+            if (atMatch && !val.trimStart().startsWith('/')) {
+              setContextPickerQuery(atMatch[1] || '');
+              setContextPickerOpen(true);
+              setPlusMenuOpen(false);
+              setModeMenuOpen(false);
+              setTemplateMenuOpen(false);
+            } else if (contextPickerOpen && !atMatch) {
+              setContextPickerOpen(false);
             }
-            className="max-h-40 min-h-[38px] flex-1 resize-none bg-transparent py-2 text-[15px] leading-6 text-[var(--nh-ink)] placeholder:text-[var(--nh-ink-subtle)] focus:outline-none"
-          />
+          }}
+          onKeyDown={(e) => {
+            if (slashCommands.length > 0) {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setSlashIndex((prev) => (prev + 1) % slashCommands.length);
+                return;
+              }
+              if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setSlashIndex((prev) => (prev - 1 + slashCommands.length) % slashCommands.length);
+                return;
+              }
+              if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) {
+                e.preventDefault();
+                const picked = slashCommands[Math.min(slashIndex, slashCommands.length - 1)];
+                if (picked) handleSelectSlashCommand(picked);
+                return;
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setPromptInput('');
+                return;
+              }
+            }
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              void handleSend();
+            }
+          }}
+          placeholder={
+            engineMode === 'draw'
+              ? isZh
+                ? '描述想绘制的画面…（输入 / 切换指令，@ 引用全站上下文）'
+                : 'Describe the artwork… (type / for commands, @ for context)'
+              : isZh
+                ? '输入问题或指令…（输入 / 唤起快捷能力，@ 引用书库与生词）'
+                : 'Ask anything… (type / for commands, @ to attach context)'
+          }
+          className="max-h-40 min-h-[36px] w-full resize-none bg-transparent px-1 py-1 text-[14.5px] leading-6 text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
+        />
 
-          <div className="flex shrink-0 items-center gap-1.5 pb-0.5">
+        {/* Compact Atelier Toolbar Row */}
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--hairline)]/70 pt-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {/* + Attachments */}
+            <button
+              type="button"
+              onClick={() => {
+                setPlusMenuOpen((v) => !v);
+                setModeMenuOpen(false);
+                setTemplateMenuOpen(false);
+                setContextPickerOpen(false);
+              }}
+              aria-expanded={plusMenuOpen}
+              aria-label={isZh ? '添加文件、图片或视频' : 'Add files, photos or videos'}
+              title={isZh ? '添加文件、图片或视频' : 'Attach files, photos or videos'}
+              className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors cursor-pointer ${
+                plusMenuOpen
+                  ? 'bg-[#141413] text-[#F4F3EE]'
+                  : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Plus className={`h-3.5 w-3.5 transition-transform duration-150 ${plusMenuOpen ? 'rotate-45' : ''}`} />
+            </button>
+
+            {/* Reasoning Mode Pill */}
+            <button
+              type="button"
+              onClick={() => {
+                setModeMenuOpen((v) => !v);
+                setPlusMenuOpen(false);
+                setTemplateMenuOpen(false);
+                setContextPickerOpen(false);
+              }}
+              aria-expanded={modeMenuOpen}
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] transition-colors cursor-pointer ${
+                engineMode !== 'auto'
+                  ? 'border-[#141413] bg-[#141413] text-[#F4F3EE] font-medium'
+                  : 'border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] hover:border-[#141413]/55'
+              }`}
+              title={isZh ? '切换推理模式' : 'Switch reasoning mode'}
+            >
+              <CurrentModeIcon className="h-3 w-3 shrink-0" />
+              <span>{isZh ? currentModeOption.zh : currentModeOption.en}</span>
+              <ChevronDown className="h-3 w-3 opacity-65" />
+            </button>
+
+            {/* Unified @ Context Button */}
+            <button
+              type="button"
+              onClick={() => {
+                setContextPickerQuery('');
+                setContextPickerOpen((v) => !v);
+                setPlusMenuOpen(false);
+                setModeMenuOpen(false);
+                setTemplateMenuOpen(false);
+              }}
+              aria-expanded={contextPickerOpen}
+              className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11.5px] transition-colors cursor-pointer ${
+                contextPickerOpen || attachedContexts.length > 0
+                  ? 'border-[#B83B2A]/45 bg-[#B83B2A]/[0.07] text-[#B83B2A] font-medium'
+                  : 'border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--hairline-strong)] hover:text-[var(--ink-primary)]'
+              }`}
+              title={isZh ? '引用书库、生词、翻译与日程上下文 (@)' : 'Attach @Library, @Language, @Workspace context'}
+            >
+              <AtSign className="h-3 w-3" />
+              <span>{isZh ? '上下文' : 'Context'}</span>
+              {attachedContexts.length > 0 && (
+                <span className="atelier-mono text-[10px]">{attachedContexts.length}</span>
+              )}
+            </button>
+
+            {/* Curated Prompt Templates */}
+            <button
+              type="button"
+              onClick={() => {
+                setTemplateMenuOpen((v) => !v);
+                setPlusMenuOpen(false);
+                setModeMenuOpen(false);
+                setContextPickerOpen(false);
+              }}
+              aria-expanded={templateMenuOpen}
+              className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11.5px] transition-colors cursor-pointer ${
+                templateMenuOpen
+                  ? 'border-[#141413] bg-[#EAE8E1] text-[var(--ink-primary)] font-medium'
+                  : 'border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--hairline-strong)] hover:text-[var(--ink-primary)]'
+              }`}
+              title={isZh ? '精选专业指令模板' : 'Curated prompt templates'}
+            >
+              <Sparkles className="h-3 w-3" />
+              <span className="hidden sm:inline">{isZh ? '模板' : 'Templates'}</span>
+            </button>
+
+            {/* Slash Command Quick Trigger */}
+            <button
+              type="button"
+              onClick={() => {
+                setPromptInput((prev) => (prev.trimStart().startsWith('/') ? '' : '/'));
+                window.requestAnimationFrame(() => inputRef.current?.focus());
+              }}
+              className="hidden sm:inline-flex h-7 items-center rounded-full border border-[var(--hairline)] px-2 atelier-mono text-[11px] text-[var(--ink-stone)] hover:border-[var(--hairline-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
+              title={isZh ? '快捷能力指令 (/)' : 'Slash commands (/)'}
+            >
+              /
+            </button>
+
+            {/* Draw Mode Compact Controls */}
+            {engineMode === 'draw' && (
+              <div className="flex items-center gap-1 pl-1">
+                <select
+                  aria-label={isZh ? '画幅比例' : 'Aspect ratio'}
+                  value={drawAspectRatio}
+                  onChange={(e) => setDrawAspectRatio(e.target.value as DrawAspectRatio)}
+                  className="h-7 rounded-full border border-[var(--hairline-strong)] bg-transparent px-2 text-[11px] text-[var(--ink-primary)] focus:outline-none cursor-pointer"
+                >
+                  <option value="1:1">1:1</option>
+                  <option value="16:9">16:9</option>
+                  <option value="4:3">4:3</option>
+                  <option value="3:4">3:4</option>
+                  <option value="9:16">9:16</option>
+                </select>
+                <select
+                  aria-label={isZh ? '画作风格' : 'Style preset'}
+                  value={drawStylePreset}
+                  onChange={(e) => setDrawStylePreset(e.target.value as DrawStylePreset)}
+                  className="h-7 rounded-full border border-[var(--hairline-strong)] bg-transparent px-2 text-[11px] text-[var(--ink-primary)] focus:outline-none cursor-pointer"
+                >
+                  <option value="natural">{isZh ? '自然' : 'Natural'}</option>
+                  <option value="sumi">{isZh ? '水墨' : 'Sumi'}</option>
+                  <option value="editorial">{isZh ? '画报' : 'Editorial'}</option>
+                  <option value="photography">{isZh ? '摄影' : 'Photo'}</option>
+                  <option value="architecture">{isZh ? '建筑' : 'Arch'}</option>
+                  <option value="poster">{isZh ? '海报' : 'Poster'}</option>
+                </select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={toggleVoiceInput}
               aria-label={isZh ? '语音识字' : 'Voice dictation'}
-              className={`flex h-9 w-9 items-center justify-center rounded-full transition-colors cursor-pointer ${
+              className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer ${
                 isListening
                   ? 'bg-[var(--accent-vermilion)]/90 text-white'
                   : 'bg-transparent text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)]'
               }`}
               title={isZh ? '语音识字' : 'Voice dictation'}
             >
-              {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+              {isListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
             </button>
 
             {isStreaming ? (
@@ -2440,16 +3072,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 type="button"
                 onClick={handleStopStream}
                 aria-label={isZh ? '停止' : 'Stop'}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#141413]/30 bg-transparent text-[var(--ink-primary)] transition hover:bg-[#141413]/[0.08] cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#141413]/35 bg-[#141413]/10 text-[var(--ink-primary)] transition hover:bg-[#141413]/20 cursor-pointer"
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
+                <Square className="h-3 w-3 fill-current" />
               </button>
             ) : canSend ? (
               <button
                 type="button"
                 onClick={() => void handleSend()}
                 aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#141413]/35 bg-[#141413]/85 text-[#F4F3EE] transition hover:bg-[#141413] cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#141413] text-[#F4F3EE] transition hover:bg-[#2A2926] cursor-pointer"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>
@@ -2459,9 +3091,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                 onClick={openVoiceChat}
                 aria-label={isZh ? '语音聊天' : 'Voice chat'}
                 title={isZh ? '语音聊天' : 'Voice chat'}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-[#141413]/25 bg-transparent text-[var(--ink-primary)] transition hover:border-[#141413]/60 hover:bg-[#141413]/[0.05] cursor-pointer"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#141413]/25 bg-transparent text-[var(--ink-primary)] transition hover:border-[#141413]/60 hover:bg-[#141413]/[0.05] cursor-pointer"
               >
-                <AudioLines className="h-4 w-4" />
+                <AudioLines className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
@@ -2704,17 +3336,19 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
               </div>
 
               <div className="space-y-1 pt-1 border-t border-[var(--hairline)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setHistoryOpen(false);
-                    setComposerOpen((v) => !v);
-                  }}
-                  className="flex w-full items-center gap-2.5 py-1.5 text-xs text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  <Plus className="h-3.5 w-3.5 stroke-[1.5]" />
-                  <span>{composerOpen ? (isZh ? '隐藏附件与多行输入栏' : 'Hide attachment composer') : (isZh ? '附件上传与多行输入栏' : 'Attachments & full composer')}</span>
-                </button>
+                {!isEmptyState && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHistoryOpen(false);
+                      handleExportMarkdown();
+                    }}
+                    className="flex w-full items-center gap-2.5 py-1.5 text-xs text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    <FileDown className="h-3.5 w-3.5 stroke-[1.5]" />
+                    <span>{isZh ? '导出当前对话 (.md)' : 'Export conversation (.md)'}</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2877,16 +3511,29 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             )}
 
             {!isEmptyState && (
-              <button
-                type="button"
-                onClick={handleNewSession}
-                title={isZh ? '新建对话' : 'New chat'}
-                aria-label={isZh ? '新建对话' : 'New chat'}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <SquarePen className="h-3.5 w-3.5 stroke-[1.5]" />
-                <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleExportMarkdown}
+                  title={isZh ? '导出对话为 Markdown (.md)' : 'Export conversation (.md)'}
+                  aria-label={isZh ? '导出对话为 Markdown' : 'Export conversation as Markdown'}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <FileDown className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span className="hidden md:inline">{isZh ? '导出' : 'Export'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNewSession}
+                  title={isZh ? '新建对话' : 'New chat'}
+                  aria-label={isZh ? '新建对话' : 'New chat'}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <SquarePen className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
+                </button>
+              </>
             )}
 
             <button
@@ -2974,7 +3621,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
         {/* All drawing/coding/research modes are routed automatically in the backend — zero exposed studio button strips */}
 
-        {isStreaming && (() => {
+        {/* Persistent Compact Task Lifecycle & Workspace Context Consent Bar (never remounts per turn) */}
+        {(() => {
           const lastAssistant = [...activeSession.messages].reverse().find((m) => m.role === 'assistant');
           const failedStep = lastAssistant?.steps?.find((s) => s.status === 'error');
           return (
@@ -2992,15 +3640,15 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
 
         {/* Serene Intent-First Welcome Stage (Museum Cotton Paper Minimalism) */}
         {isEmptyState ? (
-          <div className="flex flex-1 flex-col items-center justify-center px-5 sm:px-8 pb-[24vh] text-center">
+          <div className="flex flex-1 flex-col items-center justify-center px-5 sm:px-8 pb-[14vh] text-center">
             {/* Delicate Warm-Gold Orbital Thread Core */}
             <svg
-              width="96"
-              height="96"
+              width="88"
+              height="88"
               viewBox="0 0 120 120"
               fill="none"
               aria-hidden="true"
-              className="mb-5 opacity-85"
+              className="mb-4 opacity-85"
             >
               <circle cx="60" cy="60" r="44" stroke="#B7926A" strokeWidth="0.7" strokeOpacity="0.45" />
               <ellipse cx="60" cy="60" rx="46" ry="28" transform="rotate(24 60 60)" stroke="#B7926A" strokeWidth="0.85" strokeOpacity="0.65" />
@@ -3013,54 +3661,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
             <h1 className="atelier-serif-zh text-[26px] sm:text-[30px] font-normal tracking-[0.04em] text-[var(--ink-primary)]">
               {isZh ? '有什么可以帮您？' : 'How can I help?'}
             </h1>
-            <p className="mt-2.5 max-w-[360px] text-[12.5px] leading-relaxed text-[var(--ink-archive)]">
+            <p className="mt-2 max-w-[420px] text-[12.5px] leading-relaxed text-[var(--ink-archive)]">
               {isZh
-                ? '直接提问或说明需求，其余自动完成'
-                : 'Just ask — everything routes automatically'}
+                ? '直接提问、输入 / 唤起前沿能力，或 @ 引用全站书库与生词上下文'
+                : 'Ask directly, type / for frontier commands, or @ to attach workspace context'}
             </p>
 
-            {/* Ultra-Clean Elevated Single Prompt Bar */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleSend();
-              }}
-              className="mt-8 flex w-full max-w-[740px] items-center gap-2 rounded-full border border-[#141413]/15 bg-[#FCFBF8]/88 pl-2.5 pr-1.5 py-1.5 shadow-[0_2px_20px_rgba(20,20,19,0.04)] backdrop-blur-md focus-within:border-[#141413]/45 focus-within:shadow-[0_10px_36px_rgba(20,20,19,0.07)] transition-all"
-            >
-              <button
-                type="button"
-                onClick={() => setComposerOpen(true)}
-                title={isZh ? '上传图片或文件' : 'Attach files or images'}
-                aria-label={isZh ? '添加附件' : 'Attach files'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              >
-                <Plus className="h-4 w-4 stroke-[1.5]" />
-              </button>
-              <input
-                type="text"
-                value={promptInput}
-                onChange={(e) => setPromptInput(e.target.value)}
-                placeholder={isZh ? '输入问题或指令…' : 'Ask anything…'}
-                className="min-w-0 flex-1 bg-transparent py-1.5 text-[14.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
-              />
-              <button
-                type="button"
-                onClick={openVoiceChat}
-                title={isZh ? '语音对话' : 'Voice chat'}
-                aria-label={isZh ? '语音对话' : 'Voice chat'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-              >
-                <AudioLines className="h-4 w-4 stroke-[1.5]" />
-              </button>
-              <button
-                type="submit"
-                disabled={!promptInput.trim() && composerMedia.length === 0}
-                aria-label={isZh ? '发送' : 'Send'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#141413] text-[#F4F3EE] hover:bg-[#2A2926] disabled:opacity-20 transition-all cursor-pointer"
-              >
-                <ArrowUp className="h-4 w-4 stroke-[1.75]" />
-              </button>
-            </form>
+            {/* Unified Elevated Atelier Smart Composer right on Welcome Stage */}
+            <div className="mt-7 w-full max-w-[760px]">
+              {composerElement}
+            </div>
           </div>
         ) : (
           <>
@@ -3088,13 +3698,47 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                         })();
 
                   if (isUser) {
+                    const isEditing = editingMsgId === msg.id;
                     return (
-                      <div key={msg.id} className="pt-6 pb-3.5">
-                        {timeStr && (
-                          <div className="atelier-mono text-[10px] tracking-[0.08em] text-[var(--ink-archive)] mb-1.5">
-                            {timeStr}
+                      <div key={msg.id} className="group/user pt-6 pb-3.5">
+                        <div className="mb-1.5 flex items-center justify-between gap-2">
+                          <div className="atelier-mono text-[10px] tracking-[0.08em] text-[var(--ink-archive)]">
+                            {timeStr || `#${entryNo}`}
+                          </div>
+                          {!isStreaming && !isEditing && msg.content && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMsgId(msg.id);
+                                setEditingDraft(msg.content);
+                              }}
+                              aria-label={isZh ? '编辑并重跑' : 'Edit & re-run'}
+                              title={isZh ? '编辑并重新生成' : 'Edit & re-run'}
+                              className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-[var(--ink-archive)] opacity-70 transition hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] sm:opacity-0 sm:group-hover/user:opacity-100 cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>{isZh ? '编辑' : 'Edit'}</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Attached Cross-Site @ Context Badges */}
+                        {msg.contextBadges && msg.contextBadges.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-1.5">
+                            {msg.contextBadges.map((cb) => (
+                              <span
+                                key={cb.id}
+                                className="inline-flex max-w-[240px] items-center gap-1.5 rounded-md border border-[#B83B2A]/25 bg-[#B83B2A]/[0.05] px-2 py-0.5 text-[11px] text-[var(--ink-primary)]"
+                              >
+                                <span className="atelier-mono shrink-0 text-[9.5px] font-medium text-[#B83B2A]">
+                                  {getContextSourceLabel(cb.source, isZh)}
+                                </span>
+                                <span className="truncate">{cb.title}</span>
+                              </span>
+                            ))}
                           </div>
                         )}
+
                         {msg.attachments && msg.attachments.length > 0 && (
                           <div className="mb-2.5 flex flex-wrap gap-2">
                             {msg.attachments.map((att, aIdx) =>
@@ -3131,10 +3775,56 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                           </div>
                         )}
 
-                        {msg.content && (
-                          <div className="text-[15.5px] font-medium leading-[1.65] text-[var(--ink-primary)] whitespace-pre-wrap">
-                            {msg.content}
+                        {isEditing ? (
+                          <div className="rounded-xl border border-[var(--hairline-strong)] bg-[#FCFBF8] p-2.5">
+                            <textarea
+                              value={editingDraft}
+                              onChange={(e) => setEditingDraft(e.target.value)}
+                              rows={3}
+                              autoFocus
+                              onKeyDown={(e) => {
+                                if (e.key === 'Escape') {
+                                  setEditingMsgId(null);
+                                } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+                                  e.preventDefault();
+                                  const nextText = editingDraft.trim();
+                                  if (nextText) {
+                                    setEditingMsgId(null);
+                                    void handleSend(nextText, { truncateFromMessageId: msg.id });
+                                  }
+                                }
+                              }}
+                              className="w-full resize-y bg-transparent text-[14.5px] leading-relaxed text-[var(--ink-primary)] focus:outline-none"
+                            />
+                            <div className="mt-2 flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditingMsgId(null)}
+                                className="rounded-lg border border-[var(--hairline-strong)] px-2.5 py-1 text-[11.5px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                              >
+                                {isZh ? '取消' : 'Cancel'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!editingDraft.trim()}
+                                onClick={() => {
+                                  const nextText = editingDraft.trim();
+                                  if (!nextText) return;
+                                  setEditingMsgId(null);
+                                  void handleSend(nextText, { truncateFromMessageId: msg.id });
+                                }}
+                                className="rounded-lg bg-[#141413] px-3 py-1 text-[11.5px] font-medium text-[#F4F3EE] hover:bg-[#2A2926] disabled:opacity-35 cursor-pointer"
+                              >
+                                {isZh ? '保存并重跑' : 'Save & Re-run'}
+                              </button>
+                            </div>
                           </div>
+                        ) : (
+                          msg.content && (
+                            <div className="text-[15.5px] font-medium leading-[1.65] text-[var(--ink-primary)] whitespace-pre-wrap">
+                              {msg.content}
+                            </div>
+                          )
                         )}
                       </div>
                     );
@@ -3351,6 +4041,8 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                                   : 'Thinking…'
                                 : '')
                             }
+                            isZh={isZh}
+                            isStreaming={isActiveTurn}
                             sources={msg.sources || []}
                             onClickCitation={(url) =>
                               openUrlInSideBrowser(
@@ -3367,7 +4059,9 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                               const resolvedKind = inferArtifactKindFromLang(codeLang, code);
                               openArtifactInDrawer({
                                 id: `inline_code_${Date.now().toString(36)}`,
-                                title: `${(codeLang || resolvedKind).toUpperCase()} 实时预览`,
+                                title: isZh
+                                  ? `${(codeLang || resolvedKind).toUpperCase()} 实时预览`
+                                  : `${(codeLang || resolvedKind).toUpperCase()} Live Preview`,
                                 kind: resolvedKind,
                                 language: codeLang || 'text',
                                 content: code,
@@ -3509,62 +4203,152 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                         </div>
                       )}
 
-                      {/* Whisper-Quiet Actions + Verified Quality Telemetry */}
-                      {msg.content && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                          <div className="flex items-center gap-2 text-[#9CA3AF] opacity-70 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-                            <button
-                              type="button"
-                              onClick={() => void handleCopy(msg.id, msg.content)}
-                              aria-label={isZh ? '复制' : 'Copy'}
-                              title={isZh ? '复制' : 'Copy'}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
-                            >
-                              {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
-                            </button>
+                      {/* Whisper-Quiet Actions + Deep Think Second Opinion + Verified Quality Telemetry */}
+                      {msg.content && (() => {
+                        const prevUserMsg = [...activeSession.messages.slice(0, idx)]
+                          .reverse()
+                          .find((m) => m.role === 'user');
+                        const hasTelemetry = Boolean(
+                          msg.model ||
+                            msg.ttftMs ||
+                            msg.durationMs ||
+                            msg.tokens ||
+                            (msg.recalledMemoryCount && msg.recalledMemoryCount > 0) ||
+                            msg.qualityReport
+                        );
+                        return (
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[var(--ink-archive)] opacity-85 transition-opacity sm:opacity-65 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+                              <button
+                                type="button"
+                                onClick={() => void handleCopy(msg.id, msg.content)}
+                                aria-label={isZh ? '复制' : 'Copy'}
+                                title={isZh ? '复制' : 'Copy'}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] cursor-pointer"
+                              >
+                                {copiedId === msg.id ? <Check className="h-3.5 w-3.5 text-[#2E6B47]" /> : <Copy className="h-3.5 w-3.5" />}
+                              </button>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const formatted = formatForHumanSpeech(msg.content, isZh ? 'zh' : 'en', 850);
-                                if (!formatted.text) return;
-                                void speakExpressively({
-                                  text: formatted.text,
-                                  lang: formatted.lang,
-                                  locale: formatted.locale,
-                                  module: 'aihub',
-                                  voiceName: voiceChatVoiceRef.current,
-                                  emotion: 'heartfelt',
-                                });
-                              }}
-                              aria-label={isZh ? '真人朗读' : 'Read aloud'}
-                              title={isZh ? '真人自然朗读' : 'Natural human read aloud'}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#F3F4F6] hover:text-[#111827] dark:hover:bg-[#17181C] dark:hover:text-[#F3F4F6] cursor-pointer"
-                            >
-                              <Volume2 className="h-3.5 w-3.5" />
-                            </button>
-
-                            {isLatestMsg && idx > 0 && (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const lastUser = [...activeSession.messages]
-                                    .reverse()
-                                    .find((m) => m.role === 'user');
-                                  if (lastUser) {
-                                    void handleSend(lastUser.content, { replaceLastAssistant: true });
-                                  }
+                                  const formatted = formatForHumanSpeech(msg.content, isZh ? 'zh' : 'en', 850);
+                                  if (!formatted.text) return;
+                                  void speakExpressively({
+                                    text: formatted.text,
+                                    lang: formatted.lang,
+                                    locale: formatted.locale,
+                                    module: 'aihub',
+                                    voiceName: voiceChatVoiceRef.current,
+                                    emotion: 'heartfelt',
+                                  });
                                 }}
-                                aria-label={isZh ? '重试' : 'Regenerate'}
-                                title={isZh ? '重新生成' : 'Regenerate'}
-                                className="flex h-7 w-7 items-center justify-center hover:text-[var(--ink-primary)] cursor-pointer"
+                                aria-label={isZh ? '真人朗读' : 'Read aloud'}
+                                title={isZh ? '真人自然朗读' : 'Natural human read aloud'}
+                                className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] cursor-pointer"
                               >
-                                <RotateCcw className="h-3.5 w-3.5" />
+                                <Volume2 className="h-3.5 w-3.5" />
                               </button>
+
+                              {isLatestMsg && idx > 0 && prevUserMsg && !isStreaming && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleSend(prevUserMsg.content, { replaceLastAssistant: true })
+                                  }
+                                  aria-label={isZh ? '重试' : 'Regenerate'}
+                                  title={isZh ? '重新生成' : 'Regenerate'}
+                                  className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] cursor-pointer"
+                                >
+                                  <RotateCcw className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+
+                              {prevUserMsg && !isStreaming && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleSend(
+                                      isLatestMsg
+                                        ? prevUserMsg.content
+                                        : isZh
+                                          ? `请针对以下问题提供独立深度重审（第二意见），补充盲区与更严谨的结论：\n\n${prevUserMsg.content}`
+                                          : `Provide an independent Deep Think second opinion on this question, highlighting blind spots and stricter reasoning:\n\n${prevUserMsg.content}`,
+                                      {
+                                        modeOverride: 'think',
+                                        replaceLastAssistant: isLatestMsg,
+                                      }
+                                    )
+                                  }
+                                  title={isZh ? '使用深度思考重新推演 / 获取第二意见' : 'Deep Think re-run / Second opinion'}
+                                  className="inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] cursor-pointer"
+                                >
+                                  <Brain className="h-3 w-3" />
+                                  <span>{isZh ? '深度重审' : 'Deep Think'}</span>
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Sleek Message Telemetry Pill */}
+                            {hasTelemetry && (
+                              <div className="inline-flex flex-wrap items-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[#F8F7F3]/90 px-2.5 py-0.5 atelier-mono text-[10px] text-[var(--ink-archive)] tabular-nums">
+                                {msg.model && <span className="text-[var(--ink-stone)]">{msg.model}</span>}
+                                {typeof msg.ttftMs === 'number' && msg.ttftMs > 0 && (
+                                  <>
+                                    {msg.model && <span className="opacity-45">·</span>}
+                                    <span>TTFT {Math.round(msg.ttftMs)}ms</span>
+                                  </>
+                                )}
+                                {typeof msg.durationMs === 'number' && msg.durationMs > 0 && (
+                                  <>
+                                    <span className="opacity-45">·</span>
+                                    <span>
+                                      {msg.durationMs >= 1000
+                                        ? `${(msg.durationMs / 1000).toFixed(1)}s`
+                                        : `${Math.round(msg.durationMs)}ms`}
+                                    </span>
+                                  </>
+                                )}
+                                {typeof msg.tokens === 'number' && msg.tokens > 0 && (
+                                  <>
+                                    <span className="opacity-45">·</span>
+                                    <span>{msg.tokens.toLocaleString()} tok</span>
+                                  </>
+                                )}
+                                {typeof msg.recalledMemoryCount === 'number' && msg.recalledMemoryCount > 0 && (
+                                  <>
+                                    <span className="opacity-45">·</span>
+                                    <span className="text-[var(--ink-stone)]">
+                                      {msg.recalledMemoryCount} {isZh ? '记忆' : 'mem'}
+                                    </span>
+                                  </>
+                                )}
+                                {msg.qualityReport && msg.qualityReport.score > 0 && (
+                                  <>
+                                    <span className="opacity-45">·</span>
+                                    <span
+                                      className={
+                                        msg.qualityReport.verdict === 'verified'
+                                          ? 'text-[#2E6B47]'
+                                          : msg.qualityReport.verdict === 'caution'
+                                            ? 'text-[#8C6D3F]'
+                                            : 'text-[#B83B2A]'
+                                      }
+                                    >
+                                      {msg.qualityReport.verdict === 'verified'
+                                        ? isZh ? '已核验' : 'Verified'
+                                        : msg.qualityReport.verdict === 'caution'
+                                          ? isZh ? '需复核' : 'Caution'
+                                          : isZh ? '未核验' : 'Unverified'}{' '}
+                                      {Math.round(msg.qualityReport.score)}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
                             )}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Context-Aware One-Click Follow-Up Chips (Latest Assistant Turn Only) */}
                       {isLatestMsg && !isStreaming && msg.followups && msg.followups.length > 0 && (
@@ -3584,17 +4368,17 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     </article>
                   );
                 })}
-                <div className="h-[132px] sm:h-[144px] shrink-0" aria-hidden="true" />
+                <div className="h-[160px] sm:h-[172px] shrink-0" aria-hidden="true" />
                 <div ref={chatEndRef} />
               </div>
             </div>
           </>
         )}
 
-        {/* Transparent Floating Bottom Composer (zero solid background, zero dividing line — text glides cleanly underneath) */}
-        {(composerOpen || composerMedia.length > 0) && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] bg-transparent px-4 py-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-8 lg:px-12 xl:px-16">
-            <div className="pointer-events-auto w-full">
+        {/* Always-Visible Elevated Atelier Smart Composer in Active Conversations */}
+        {!isEmptyState && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[45] bg-gradient-to-t from-[#F4F3EE] via-[#F4F3EE]/90 to-transparent px-4 pt-4 pb-[max(0.9rem,env(safe-area-inset-bottom))] sm:px-8 lg:px-12 xl:px-16">
+            <div className="pointer-events-auto mx-auto w-full max-w-[860px]">
               {composerElement}
             </div>
           </div>
@@ -3738,6 +4522,16 @@ export const AIHub: React.FC<AIHubProps> = ({ lang, onBack, onOpenBrowserUrl, on
                     onClose={() => {
                       setRightFullscreen(false);
                       setRightOpen(false);
+                    }}
+                    isStreaming={isStreaming}
+                    onIterateArtifact={(instruction, artifact, currentCode) => {
+                      const snippet = currentCode.slice(0, 12_000);
+                      const iterPrompt = isZh
+                        ? `请基于当前画布作品「${artifact.title}」(${artifact.language || artifact.kind}) 进行优化迭代：\n需求：${instruction}\n\n当前源码：\n\`\`\`${artifact.language || artifact.kind}\n${snippet}\n\`\`\`\n请直接输出优化后的完整源码以便画布实时更新。`
+                        : `Iterate on the active canvas artifact "${artifact.title}" (${artifact.language || artifact.kind}):\nRequest: ${instruction}\n\nCurrent source:\n\`\`\`${artifact.language || artifact.kind}\n${snippet}\n\`\`\`\nOutput the complete updated source for live preview.`;
+                      void handleSend(iterPrompt, {
+                        modeOverride: artifact.kind === 'markdown' ? 'writing' : 'build',
+                      });
                     }}
                   />
                 )}
@@ -3944,11 +4738,15 @@ function extractThinkSection(content: string): { thought: string | null; answer:
 
 function EditorialResponseRenderer({
   content,
+  isZh,
+  isStreaming = false,
   sources,
   onClickCitation,
   onPreviewCode,
 }: {
   content: string;
+  isZh: boolean;
+  isStreaming?: boolean;
   sources: HubSource[];
   onClickCitation: (url: string) => void;
   onPreviewCode: (code: string, lang: string) => void;
@@ -3979,65 +4777,99 @@ function EditorialResponseRenderer({
     return parts;
   }, [content]);
 
-  const renderInline = (line: string): React.ReactNode[] => {
-    const tokenRe =
-      /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|\[\d+\]|~~[^~]+~~|\*[^*\s][^*]*\*)/g;
-    const tokens = line.split(tokenRe);
-    return tokens.map((tok, i) => {
-      if (!tok) return null;
-      if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
-        return (
-          <strong key={i} className="font-semibold text-[var(--nh-ink)]">
-            {renderInline(tok.slice(2, -2))}
-          </strong>
-        );
+  const renderInline = (line: string, keyPrefix = 'in'): React.ReactNode[] => {
+    const tokens: React.ReactNode[] = [];
+    const regex =
+      /(`[^`\n]+`)|(\$(?!\s)([^$\n]+?)(?<!\s)\$|\\\((.+?)\\\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s\n][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(\[(\d{1,2})\])|(https?:\/\/[^\s<>()]+(?<![.,!?;:)\]]))/g;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    let partIdx = 0;
+
+    while ((match = regex.exec(line)) !== null) {
+      if (match.index > lastIndex) {
+        tokens.push(line.slice(lastIndex, match.index));
       }
-      if (tok.startsWith('~~') && tok.endsWith('~~') && tok.length > 4) {
-        return (
-          <del key={i} className="opacity-70">
-            {tok.slice(2, -2)}
-          </del>
-        );
-      }
-      if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2 && !tok.startsWith('**')) {
-        return (
-          <em key={i} className="italic">
-            {tok.slice(1, -1)}
-          </em>
-        );
-      }
-      if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
-        return (
+      const [
+        full,
+        inlineCode,
+        mathWrap,
+        dollarMath,
+        parenMath,
+        boldText,
+        strikeText,
+        italicText,
+        mdLink,
+        linkLabel,
+        linkUrl,
+        citeWrap,
+        citeNumStr,
+        bareUrl,
+      ] = match;
+      const k = `${keyPrefix}-${partIdx++}`;
+
+      if (inlineCode) {
+        tokens.push(
           <code
-            key={i}
-            className="rounded-md bg-[var(--nh-surface-muted)] px-1.5 py-0.5 font-mono text-[13px] text-[var(--nh-ink)]"
+            key={k}
+            className="rounded-md border border-[var(--hairline)] bg-[#EAE8E1]/75 px-1.5 py-0.5 font-mono text-[13px] text-[var(--ink-primary)]"
           >
-            {tok.slice(1, -1)}
+            {inlineCode.slice(1, -1)}
           </code>
         );
-      }
-      const linkMatch = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
-      if (linkMatch) {
-        return (
+      } else if (mathWrap) {
+        const expr = dollarMath || parenMath || '';
+        tokens.push(
+          <span
+            key={k}
+            className="mx-0.5 inline-block rounded px-1 font-serif italic text-[1.04em] text-[var(--ink-primary)]"
+          >
+            {renderLatexInlineNodes(expr, k)}
+          </span>
+        );
+      } else if (boldText) {
+        tokens.push(
+          <strong key={k} className="font-semibold text-[var(--ink-primary)]">
+            {renderInline(boldText.slice(2, -2), `${k}-b`)}
+          </strong>
+        );
+      } else if (strikeText) {
+        tokens.push(
+          <del key={k} className="opacity-70">
+            {strikeText.slice(2, -2)}
+          </del>
+        );
+      } else if (italicText) {
+        tokens.push(
+          <em key={k} className="italic">
+            {italicText.slice(1, -1)}
+          </em>
+        );
+      } else if (mdLink && linkUrl) {
+        tokens.push(
           <a
-            key={i}
-            href={linkMatch[2]}
+            key={k}
+            href={linkUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[var(--nh-signal)] underline decoration-[var(--nh-signal)]/40 underline-offset-2 hover:decoration-[var(--nh-signal)]"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                e.preventDefault();
+                onClickCitation(linkUrl);
+              }
+            }}
+            className="inline-flex items-baseline gap-0.5 font-medium text-[#B83B2A] underline decoration-[#B83B2A]/35 underline-offset-2 transition-colors hover:decoration-[#B83B2A]"
           >
-            {linkMatch[1]}
+            <span>{linkLabel}</span>
+            <ExternalLink className="inline h-3 w-3 shrink-0 translate-y-[1px] opacity-70" aria-hidden="true" />
           </a>
         );
-      }
-      const citeMatch = tok.match(/^\[(\d+)\]$/);
-      if (citeMatch) {
-        const idx = Number(citeMatch[1]);
+      } else if (citeWrap && citeNumStr) {
+        const idx = Number(citeNumStr);
         const src = sources.find((s) => s.index === idx);
         if (src) {
-          return (
+          tokens.push(
             <button
-              key={i}
+              key={k}
               type="button"
               onClick={() => onClickCitation(src.url)}
               className="mx-0.5 inline-flex items-center rounded-md border border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] px-1.5 py-0.5 nh-mono text-[11px] font-medium text-[var(--nh-signal)] hover:bg-[var(--nh-signal)] hover:text-white cursor-pointer"
@@ -4046,10 +4878,39 @@ function EditorialResponseRenderer({
               {idx}
             </button>
           );
+        } else {
+          tokens.push(full);
         }
+      } else if (bareUrl) {
+        tokens.push(
+          <a
+            key={k}
+            href={bareUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              if (!e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                e.preventDefault();
+                onClickCitation(bareUrl);
+              }
+            }}
+            className="inline-flex items-baseline gap-0.5 break-all text-[#B83B2A] underline decoration-[#B83B2A]/35 underline-offset-2 hover:decoration-[#B83B2A]"
+          >
+            <span>{bareUrl}</span>
+            <ExternalLink className="inline h-3 w-3 shrink-0 translate-y-[1px] opacity-70" aria-hidden="true" />
+          </a>
+        );
+      } else {
+        tokens.push(full);
       }
-      return <React.Fragment key={i}>{tok}</React.Fragment>;
-    });
+
+      lastIndex = regex.lastIndex;
+    }
+
+    if (lastIndex < line.length) {
+      tokens.push(line.slice(lastIndex));
+    }
+    return tokens;
   };
 
   const renderMarkdownBlock = (rawText: string, segKey: number) => {
@@ -4063,6 +4924,40 @@ function EditorialResponseRenderer({
 
       if (!trimmed) {
         i += 1;
+        continue;
+      }
+
+      // Display Math Block: $$ ... $$ or \[ ... \]
+      if (trimmed.startsWith('$$') || trimmed.startsWith('\\[')) {
+        const isBracket = trimmed.startsWith('\\[');
+        const endTok = isBracket ? '\\]' : '$$';
+        let expr = trimmed.slice(2);
+        if (expr.endsWith(endTok) && expr.length >= 2) {
+          expr = expr.slice(0, -2).trim();
+          i += 1;
+        } else {
+          const mathLines: string[] = [expr];
+          i += 1;
+          while (i < lines.length) {
+            const cur = lines[i].trim();
+            if (cur.endsWith(endTok)) {
+              mathLines.push(cur.slice(0, -2));
+              i += 1;
+              break;
+            }
+            mathLines.push(lines[i]);
+            i += 1;
+          }
+          expr = mathLines.join(' ').trim();
+        }
+        nodes.push(
+          <div
+            key={`${segKey}_math_${i}`}
+            className="atelier-ink-reveal my-4 overflow-x-auto rounded-2xl border border-[var(--hairline-strong)] bg-[#FAF9F5] px-5 py-3.5 text-center font-serif italic text-[17px] leading-relaxed text-[var(--ink-primary)]"
+          >
+            {renderLatexInlineNodes(expr, `emath-${segKey}-${i}`)}
+          </div>
+        );
         continue;
       }
 
@@ -4083,7 +4978,7 @@ function EditorialResponseRenderer({
               key={`${segKey}_h_${i}`}
               className="atelier-ink-reveal mt-2 mb-3 pb-2 border-b border-[var(--hairline)] atelier-serif-zh text-[20px] sm:text-[22px] font-semibold tracking-[0.03em] text-[var(--ink-primary)]"
             >
-              {renderInline(headingMatch[2])}
+              {renderInline(headingMatch[2], `${segKey}_h1_${i}`)}
             </h2>
           );
         } else if (level === 2) {
@@ -4093,7 +4988,7 @@ function EditorialResponseRenderer({
               className="atelier-ink-reveal mt-6 mb-2.5 flex items-center gap-2.5 atelier-serif-zh text-[16.5px] sm:text-[17.5px] font-semibold tracking-[0.02em] text-[var(--ink-primary)]"
             >
               <span className="inline-block h-3.5 w-[2px] rounded-full bg-[var(--accent-vermilion)] shrink-0" aria-hidden="true" />
-              <span>{renderInline(headingMatch[2])}</span>
+              <span>{renderInline(headingMatch[2], `${segKey}_h2_${i}`)}</span>
             </h3>
           );
         } else {
@@ -4102,7 +4997,7 @@ function EditorialResponseRenderer({
               key={`${segKey}_h_${i}`}
               className="atelier-ink-reveal mt-4 mb-1.5 text-[15px] font-semibold tracking-[0.015em] text-[var(--ink-primary)]"
             >
-              {renderInline(headingMatch[2])}
+              {renderInline(headingMatch[2], `${segKey}_h3_${i}`)}
             </h4>
           );
         }
@@ -4140,7 +5035,7 @@ function EditorialResponseRenderer({
                 <tr>
                   {headers.map((h, hIdx) => (
                     <th key={hIdx} className="px-4 py-2.5 font-medium text-[var(--ink-primary)] whitespace-nowrap">
-                      {renderInline(h)}
+                      {renderInline(h, `${segKey}_th_${i}_${hIdx}`)}
                     </th>
                   ))}
                 </tr>
@@ -4150,7 +5045,7 @@ function EditorialResponseRenderer({
                   <tr key={rIdx} className="hover:bg-[#141413]/[0.02] transition-colors">
                     {headers.map((_, cIdx) => (
                       <td key={cIdx} className="px-4 py-2.5 text-[var(--ink-primary)]/90 align-top">
-                        {renderInline(row[cIdx] || '')}
+                        {renderInline(row[cIdx] || '', `${segKey}_td_${i}_${rIdx}_${cIdx}`)}
                       </td>
                     ))}
                   </tr>
@@ -4175,7 +5070,9 @@ function EditorialResponseRenderer({
             className="atelier-ink-reveal my-4 rounded-r-xl border-l-2 border-[var(--accent-vermilion)] bg-[#FAF9F5] px-4 py-3 text-[14.5px] leading-[1.85] text-[var(--ink-stone)]"
           >
             {quoteLines.map((ql, qIdx) => (
-              <p key={qIdx} className={qIdx > 0 ? 'mt-1.5' : ''}>{renderInline(ql)}</p>
+              <p key={qIdx} className={qIdx > 0 ? 'mt-1.5' : ''}>
+                {renderInline(ql, `${segKey}_bq_${i}_${qIdx}`)}
+              </p>
             ))}
           </blockquote>
         );
@@ -4194,7 +5091,7 @@ function EditorialResponseRenderer({
             {items.map((it, itIdx) => (
               <li key={itIdx} className="flex items-start gap-2.5 text-[15px] leading-[1.85] text-[var(--ink-primary)]/92">
                 <span className="mt-[11px] h-1.5 w-1.5 rounded-full bg-[#B7926A] shrink-0" aria-hidden="true" />
-                <span className="min-w-0 flex-1">{renderInline(it)}</span>
+                <span className="min-w-0 flex-1">{renderInline(it, `${segKey}_ul_${i}_${itIdx}`)}</span>
               </li>
             ))}
           </ul>
@@ -4216,7 +5113,7 @@ function EditorialResponseRenderer({
                 <span className="mt-[4px] atelier-mono text-[11px] font-medium text-[var(--accent-vermilion)] shrink-0">
                   {String(itIdx + 1).padStart(2, '0')}
                 </span>
-                <span className="min-w-0 flex-1">{renderInline(it)}</span>
+                <span className="min-w-0 flex-1">{renderInline(it, `${segKey}_ol_${i}_${itIdx}`)}</span>
               </li>
             ))}
           </ol>
@@ -4227,7 +5124,7 @@ function EditorialResponseRenderer({
       // Regular paragraph (Airy Print Monograph Rhythm)
       nodes.push(
         <p key={`${segKey}_p_${i}`} className="atelier-ink-reveal break-words text-[15.5px] leading-[1.95] tracking-[0.015em] text-[#1D1D1B]">
-          {renderInline(line)}
+          {renderInline(line, `${segKey}_p_${i}`)}
         </p>
       );
       i += 1;
@@ -4274,24 +5171,48 @@ function EditorialResponseRenderer({
           );
         }
 
+        const lineCount = seg.content.replace(/\n$/, '').split('\n').length;
+        const shouldHighlight = (!seg.unclosed || (!isStreaming && seg.content.length <= 16_000)) && seg.content.length <= 24_000;
+
         return (
           <div
             key={sIdx}
             className="atelier-ink-reveal my-4 overflow-hidden rounded-2xl border border-[var(--hairline-strong)] bg-[#161615]"
           >
-            <div className="flex items-center justify-between border-b border-white/10 px-4 py-2 atelier-mono text-[10.5px] text-[#9B988F]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#1C1C1B] px-4 py-2 atelier-mono text-[10.5px] text-[#9B988F]">
               <span className="inline-flex items-center gap-2 uppercase tracking-[0.12em]">
                 {seg.unclosed && <span className="atelier-vermilion-dot is-active" />}
-                <span>{seg.lang || 'code'}</span>
+                <span className="text-[#ECEAE3]">{seg.lang || 'code'}</span>
+                <span className="normal-case tracking-normal opacity-65">
+                  · {lineCount} {isZh ? '行' : 'lines'}
+                </span>
               </span>
-              <div className="flex items-center gap-3.5">
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => onPreviewCode(seg.content, seg.lang || 'text')}
-                  className="inline-flex items-center gap-1 text-[#F4F3EE] hover:text-[#EAE8E1] underline underline-offset-4 decoration-white/35 cursor-pointer"
+                  className="inline-flex items-center gap-1 text-[#F4F3EE] hover:text-white underline underline-offset-4 decoration-white/35 cursor-pointer"
                 >
                   <Eye className="h-3 w-3" />
-                  <span>实时预览</span>
+                  <span>{isZh ? '实时预览' : 'Live Preview'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ext = getCodeFileExtension(seg.lang || 'txt');
+                    const blob = new Blob([seg.content], { type: 'text/plain;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `one-snippet-${sIdx + 1}.${ext}`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="inline-flex items-center gap-1 hover:text-[#F4F3EE] cursor-pointer"
+                  title={isZh ? '下载代码文件' : 'Download file'}
+                >
+                  <Download className="h-3 w-3" />
+                  <span>{isZh ? '下载' : 'Download'}</span>
                 </button>
                 <button
                   type="button"
@@ -4300,14 +5221,19 @@ function EditorialResponseRenderer({
                     setCopiedBlockIdx(sIdx);
                     setTimeout(() => setCopiedBlockIdx((cur) => (cur === sIdx ? null : cur)), 1500);
                   }}
-                  className="hover:text-[#F4F3EE] cursor-pointer"
+                  className="inline-flex items-center gap-1 hover:text-[#F4F3EE] cursor-pointer"
                 >
-                  {copiedBlockIdx === sIdx ? '已复制' : '复制'}
+                  {copiedBlockIdx === sIdx ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                  <span>
+                    {copiedBlockIdx === sIdx
+                      ? isZh ? '已复制' : 'Copied'
+                      : isZh ? '复制' : 'Copy'}
+                  </span>
                 </button>
               </div>
             </div>
             <pre className="overflow-x-auto p-4 font-mono text-[12.5px] leading-[1.68] text-[#ECEAE3]">
-              <code>{seg.content}</code>
+              <code>{shouldHighlight ? highlightCodeBody(seg.content, seg.lang || '') : seg.content}</code>
             </pre>
           </div>
         );

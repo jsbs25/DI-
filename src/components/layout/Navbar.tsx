@@ -69,6 +69,7 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   settings: { zh: '设置与安全', en: 'Settings', ar: 'الإعدادات' },
   profile: { zh: '个人主页', en: 'Profile', ar: 'الملف' },
   call: { zh: '实时通话', en: 'Calls', ar: 'المكالمات' },
+  console: { zh: '控机台', en: 'Mac Console', ar: 'وحدة التحكم' },
 };
 
 export const Navbar: React.FC<NavbarProps> = ({

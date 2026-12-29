@@ -5,6 +5,7 @@ import {
   Check,
   GraduationCap,
   Languages,
+  Layers,
   Loader2,
   ShieldCheck,
   Volume2,
@@ -90,6 +91,8 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [savingVocab, setSavingVocab] = useState(false);
   const [vocabSaved, setVocabSaved] = useState(false);
+  const [creatingCard, setCreatingCard] = useState(false);
+  const [cardCreated, setCardCreated] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -97,6 +100,7 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
     let cancelled = false;
     setError(null);
     setVocabSaved(false);
+    setCardCreated(false);
     setContextLoading(false);
 
     const cacheKey = wordLookupCacheKey(word, contextSentence, locale);
@@ -250,6 +254,58 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
       onEnd: () => setSpeaking(false),
       onError: () => setSpeaking(false),
     });
+  };
+
+  const handleCreateFlashcard = async () => {
+    setCreatingCard(true);
+    const targetWord = (entry?.lemma || word).trim();
+    const meaningText = [entry?.meaning, entry?.contextMeaning].filter(Boolean).join(' · ').slice(0, 420);
+    // Always capture into ONE unified core bus immediately (works for guests & offline too)
+    oneCoreBus.emit('one:vocab:captured', {
+      word: targetWord,
+      meaning: meaningText || undefined,
+      root: entry?.root,
+      sourceModule: 'library',
+      sourceId: book.id,
+    });
+    setCardCreated(true);
+    setVocabSaved(true);
+    oneToast(
+      locale === 'en'
+        ? `Flashcard created: ${targetWord}`
+        : locale === 'ar'
+          ? `تم إنشاء بطاقة مراجعة: ${targetWord}`
+          : `已制卡加入待复习：${targetWord}`
+    );
+
+    // Non-blocking sync to Language Center FSRS backend
+    try {
+      const payload = buildLanguageCenterVocabPayload({
+        word: targetWord,
+        bookTitle: book.title,
+        bookLanguage: wordIsArabic ? 'ar' : book.language,
+        context: contextSentence || word,
+        definition: meaningText || word,
+      });
+      void fetch('/api/language-intel/vocabulary/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+      void createKnowledgeLink({
+        sourceType: 'book',
+        sourceId: book.id,
+        sourceLabel: book.title,
+        targetType: 'vocab',
+        targetId: `vocab_${targetWord}`,
+        targetLabel: `${targetWord}${meaningText ? ` · ${meaningText.slice(0, 60)}` : ''}`,
+        relation: 'extracted_from',
+        note: contextSentence ? contextSentence.slice(0, 140) : undefined,
+      });
+    } finally {
+      setCreatingCard(false);
+    }
   };
 
   const handleSaveVocab = async () => {
@@ -537,6 +593,32 @@ export const InstantWordCard: React.FC<InstantWordCardProps> = ({
               : locale === 'ar'
                 ? 'شرح'
                 : '精讲'}
+        </button>
+
+        <button
+          type="button"
+          disabled={creatingCard || cardCreated}
+          onClick={() => void handleCreateFlashcard()}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[34px] rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white hover:bg-[#864D26] disabled:opacity-70 cursor-pointer"
+        >
+          {creatingCard ? (
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          ) : cardCreated ? (
+            <Check className="w-3.5 h-3.5" />
+          ) : (
+            <Layers className="w-3.5 h-3.5" />
+          )}
+          {cardCreated
+            ? locale === 'en'
+              ? 'Card Added'
+              : locale === 'ar'
+                ? 'تمت البطاقة'
+                : '已制卡'
+            : locale === 'en'
+              ? 'Flashcard'
+              : locale === 'ar'
+                ? 'بطاقة'
+                : '制卡'}
         </button>
 
         <button

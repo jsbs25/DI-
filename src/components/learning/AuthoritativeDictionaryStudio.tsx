@@ -11,6 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
+import { oneCoreBus } from '../../core/unifiedCore.ts';
+import { addCardToGlobalSrsDeck, type FlashcardLang } from './SmartSrsFlashcards.tsx';
 
 export interface DictionarySense {
   partOfSpeech: string;
@@ -65,6 +67,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedWord, setSavedWord] = useState<string | null>(null);
+  const [saveFeedback, setSaveFeedback] = useState<{ tone: 'success' | 'info' | 'warning'; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [history, setHistory] = useState<string[]>(() => {
     try {
@@ -85,6 +88,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
     setLoading(true);
     setError(null);
     setSavedWord(null);
+    setSaveFeedback(null);
     try {
       const res = await fetch(`/api/dictionary/lookup?word=${encodeURIComponent(term)}`);
       const data = await res.json();
@@ -166,14 +170,36 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
   const saveToVocabBank = async () => {
     if (!entry || saving) return;
     setSaving(true);
+    setSaveFeedback(null);
+    const topSense = entry.senses[0];
+    const meaning = [topSense?.definitionZh, topSense?.definitionEn].filter(Boolean).join(' · ') || entry.word;
+    const example = topSense?.examples?.[0]
+      ? `${topSense.examples[0].en}${topSense.examples[0].zh ? ` — ${topSense.examples[0].zh}` : ''}`
+      : '';
+    const cardLang: FlashcardLang =
+      entry.language === 'ar' ? 'ar' : entry.language === 'zh' ? 'zh' : 'en';
+
+    // Always capture locally first so guests/offline users never lose saved words
+    oneCoreBus.emit('one:vocab:captured', {
+      word: entry.word,
+      meaning,
+      root: entry.root || undefined,
+      sourceModule: 'arabic-learning',
+    });
+    addCardToGlobalSrsDeck({
+      front: entry.word,
+      phonetic: entry.usPhonetic || entry.ukPhonetic || entry.reading || undefined,
+      back: meaning,
+      example: example || undefined,
+      lang: cardLang,
+      source: 'custom',
+      bookTitle: isZh ? '权威双解词典' : 'Cambridge Bilingual Dictionary',
+    });
+
     try {
-      const topSense = entry.senses[0];
-      const meaning = [topSense?.definitionZh, topSense?.definitionEn].filter(Boolean).join(' · ') || entry.word;
-      const example = topSense?.examples?.[0]
-        ? `${topSense.examples[0].en}${topSense.examples[0].zh ? ` — ${topSense.examples[0].zh}` : ''}`
-        : '';
       const res = await fetch('/api/library/vocabulary', {
         method: 'POST',
+        credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           word: entry.word,
@@ -186,8 +212,41 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
           bookTitle: isZh ? '权威双解词典' : 'Cambridge Bilingual Dictionary',
         }),
       });
-      if (res.ok) setSavedWord(entry.word);
+      setSavedWord(entry.word);
+      if (res.ok) {
+        setSaveFeedback({
+          tone: 'success',
+          text: isZh
+            ? '已同步到云端生词本、生词收件箱与 FSRS 记忆卡。'
+            : 'Saved to your account vocabulary bank, Vocab Inbox, and FSRS deck.',
+        });
+      } else if (res.status === 401) {
+        setSaveFeedback({
+          tone: 'info',
+          text: isZh
+            ? '当前为访客模式：已安全保存到本地生词箱与 FSRS 记忆卡，登录后自动同步云端。'
+            : 'Guest mode: saved locally to Vocab Inbox & FSRS flashcards. Sign in to sync to cloud.',
+        });
+      } else {
+        setSaveFeedback({
+          tone: 'warning',
+          text: isZh
+            ? `云端生词本暂未写入（${res.status}），但已为您保存到本地生词箱与 FSRS 记忆卡。`
+            : `Cloud save returned ${res.status}, but the word is safely stored in your local Vocab Inbox & FSRS deck.`,
+        });
+      }
+    } catch {
+      setSavedWord(entry.word);
+      setSaveFeedback({
+        tone: 'warning',
+        text: isZh
+          ? '网络暂时离线：已保存到本地生词箱与 FSRS 记忆卡，联网后可继续同步。'
+          : 'Offline: saved locally to Vocab Inbox & FSRS flashcards.',
+      });
     } finally {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('earthone-srs-updated'));
+      }
       setSaving(false);
     }
   };
@@ -408,6 +467,20 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                 <span>{savedWord === entry.word ? (isZh ? '已加入生词本' : 'Saved') : isZh ? '收入个人生词本' : 'Save Word'}</span>
               </button>
             </div>
+            {saveFeedback && (
+              <p
+                role="status"
+                className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+                  saveFeedback.tone === 'success'
+                    ? 'border-[var(--i2-success)]/35 bg-[var(--i2-success)]/10 text-[var(--i2-success)]'
+                    : saveFeedback.tone === 'info'
+                      ? 'border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)]'
+                      : 'border-[var(--i2-warning)]/35 bg-[var(--i2-warning)]/10 text-[var(--i2-warning)]'
+                }`}
+              >
+                {saveFeedback.text}
+              </p>
+            )}
           </div>
 
           {/* Senses + Side Info Grid */}

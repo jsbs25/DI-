@@ -454,6 +454,16 @@ export interface LibraryBridgeResult {
   summary?: string;
 }
 
+export interface LanguageIntelHomeSummary {
+  targetLang: string;
+  profile: LearnerProfile | null;
+  path: LearningPath | null;
+  tasks: DailyTask[];
+  overview: AssessmentOverview | null;
+  reviewCounts: ReviewCounts | null;
+  authenticated: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // 接口（与 architecture.md REST 清单一一对应，全部需登录）
 // ---------------------------------------------------------------------------
@@ -660,6 +670,35 @@ export const languageIntelApi = {
   // 图书馆书籍 → 语言练习包
   generateFromBook: (input: { docId: string; targetLang: string; chapterId?: string }) =>
     post<LibraryBridgeResult>('/library-bridge/generate', input),
+
+  // 聚合首页数据（Dashboard 七维能力雷达 + 任务 + 复习数；未登录/离线时安全降级）
+  getHome: async (lang?: string): Promise<LanguageIntelHomeSummary> => {
+    const targetLang = lang || 'ar';
+    const [profileRes, pathRes, tasksRes, overviewRes, countsRes] = await Promise.allSettled([
+      languageIntelApi.getProfile(targetLang),
+      languageIntelApi.getPath(targetLang),
+      languageIntelApi.getTodayTasks(targetLang),
+      languageIntelApi.getAssessmentOverview(targetLang),
+      languageIntelApi.getReviewCounts(targetLang),
+    ]);
+    const unauth =
+      profileRes.status === 'rejected' &&
+      profileRes.reason instanceof LanguageIntelApiError &&
+      profileRes.reason.status === 401;
+    const anyFulfilled =
+      profileRes.status === 'fulfilled' ||
+      overviewRes.status === 'fulfilled' ||
+      countsRes.status === 'fulfilled';
+    return {
+      targetLang,
+      profile: profileRes.status === 'fulfilled' ? profileRes.value : null,
+      path: pathRes.status === 'fulfilled' ? pathRes.value : null,
+      tasks: tasksRes.status === 'fulfilled' ? tasksRes.value : [],
+      overview: overviewRes.status === 'fulfilled' ? overviewRes.value : null,
+      reviewCounts: countsRes.status === 'fulfilled' ? countsRes.value : null,
+      authenticated: !unauth && anyFulfilled,
+    };
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -667,7 +706,12 @@ export const languageIntelApi = {
 // ---------------------------------------------------------------------------
 
 const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+const ARABIC_HARAKAT_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
 const HEBREW_RE = /[\u0590-\u05FF]/;
+
+export function stripArabicHarakat(text: string): string {
+  return text ? text.replace(ARABIC_HARAKAT_RE, '') : text;
+}
 
 export function isRtlText(text: string): boolean {
   if (!text) return false;

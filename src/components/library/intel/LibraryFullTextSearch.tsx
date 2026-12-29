@@ -9,7 +9,7 @@ import {
 
 export interface LibraryFullTextSearchProps {
   theme?: 'light' | 'dark';
-  onOpenDoc?: (docId: string) => void;
+  onOpenDoc?: (docId: string, locator?: Record<string, unknown>) => void;
 }
 
 /**
@@ -127,7 +127,15 @@ export const LibraryFullTextSearch: React.FC<LibraryFullTextSearchProps> = ({
             <li key={hit.chunkId} className="rounded-xl border border-[var(--i2-border)] bg-[var(--i2-surface)] p-3.5">
               <button
                 type="button"
-                onClick={() => onOpenDoc?.(hit.docId)}
+                onClick={() =>
+                  onOpenDoc?.(hit.docId, {
+                    chapterId: hit.citation?.chapterId,
+                    chapterTitle: hit.chapterTitle || hit.citation?.chapterTitle,
+                    page: hit.page ?? hit.citation?.page,
+                    quote: hit.citation?.quote || hit.text?.slice(0, 120),
+                    charStart: hit.citation?.charStart,
+                  })
+                }
                 className="block w-full text-left"
               >
                 <span className="flex items-center justify-between gap-3">

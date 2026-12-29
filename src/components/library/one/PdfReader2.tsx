@@ -24,6 +24,7 @@ import {
   Plus,
   Type,
   Columns2,
+  GraduationCap,
   Highlighter,
   StickyNote,
   Trash2,
@@ -35,7 +36,7 @@ const PDF_UI_SANS_FONT =
   "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif";
 import type { ReadingAiAction } from '../../../../server/libraryReadingAi.ts';
 import { containsArabic, normalizeArabicProse } from '../../../utils/arabicTextNormalize.ts';
-import { isBookRtl, type LibraryLocale } from './libraryTypes.ts';
+import { findTextMatchRanges, isBookRtl, type LibraryLocale } from './libraryTypes.ts';
 import { loadLocalBookBinary } from './libraryStorage.ts';
 import {
   canUseOffscreenPdfRender,
@@ -54,13 +55,17 @@ import {
 } from './wordTapUtils.ts';
 import { InstantWordCard } from './InstantWordCard.tsx';
 import { SentenceTranslatePopover } from './SentenceTranslatePopover.tsx';
+import { WholeBookStudyStudioModal } from './WholeBookStudyStudioModal.tsx';
 import { captureStageSnapshotCanvas, PaperFlipOverlay, usePaperFlip, type ReaderChromeSnapshot } from './PaperFlip.tsx';
 import {
+  APPLE_READER_THEMES,
+  APPLE_READER_THEME_LIST,
   loadReaderPreferences,
   saveReaderPreferences,
   resolveFontCss,
   isArabicReaderFont,
   READER_FONT_FAMILIES,
+  type AppleReaderThemeId,
   type ReaderFontFamilyId,
 } from '../../../utils/readerPreferences.ts';
 import { extractWordPrefetchCandidates, prefetchWordsBatch } from '../../../utils/wordLookup.ts';
@@ -76,9 +81,17 @@ if (typeof window !== 'undefined' && !GlobalWorkerOptions.workerSrc) {
   GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/legacy/build/pdf.worker.min.mjs', import.meta.url).toString();
 }
 
-type PdfThemeMode = 'day' | 'paper' | 'night';
+type PdfThemeMode = AppleReaderThemeId;
+type PdfLegacyThemeInput = AppleReaderThemeId | 'day' | 'paper' | 'night';
 type PdfDisplayMode = 'reader' | 'original';
 type PdfFitMode = 'auto' | 'width' | 'page' | 'manual';
+
+function normalizePdfTheme(raw?: string): PdfThemeMode {
+  if (raw && raw in APPLE_READER_THEMES) return raw as AppleReaderThemeId;
+  if (raw === 'night' || raw === 'dark' || raw === 'black') return 'quiet';
+  if (raw === 'day' || raw === 'white' || raw === 'light') return 'original';
+  return 'paper';
+}
 
 interface PdfTextSpan {
   str: string;
@@ -109,7 +122,7 @@ export interface PdfReader2Props {
   locale: LibraryLocale;
   /** Reader-chosen text font (CSS stack) from OneBookReader prefs; falls back to built-in stacks. */
   fontCss?: string;
-  initialTheme?: PdfThemeMode;
+  initialTheme?: PdfLegacyThemeInput;
   initialPage?: number;
   hasTextFallback?: boolean;
   onSwitchToTextView?: () => void;
@@ -151,31 +164,41 @@ interface PdfPageCanvasProps {
 
 const PDF_THEME_TOKENS: Record<
   PdfThemeMode,
-  { bg: string; surface: string; ink: string; muted: string; border: string; chrome: string }
+  {
+    bg: string;
+    surface: string;
+    ink: string;
+    muted: string;
+    border: string;
+    isDark: boolean;
+    fontWeight: number;
+    canvasFilter?: string;
+    paperTint?: string;
+    narrowMeasure?: boolean;
+  }
 > = {
-  day: {
-    bg: '#FCFBF9',
-    surface: '#F6F4EF',
-    ink: '#1D1D1F',
-    muted: '#736E66',
-    border: 'rgba(30,29,27,0.10)',
-    chrome: 'bg-[#FCFBF9]/82  border-[#E8E4DC]/80 text-[#1E1D1B]',
+  original: {
+    ...APPLE_READER_THEMES.original,
+  },
+  quiet: {
+    ...APPLE_READER_THEMES.quiet,
+    canvasFilter: 'invert(0.88) hue-rotate(180deg) contrast(0.94)',
   },
   paper: {
-    bg: '#FAF6EE',
-    surface: '#F1EAD9',
-    ink: '#2B2623',
-    muted: '#756857',
-    border: 'rgba(33,28,22,0.10)',
-    chrome: 'bg-[#FAF6EE]/82  border-[#E5DEC9]/80 text-[#211C16]',
+    ...APPLE_READER_THEMES.paper,
+    paperTint: 'rgba(243, 233, 210, 0.24)',
   },
-  night: {
-    bg: '#080809',
-    surface: '#141416',
-    ink: '#E5E5EA',
-    muted: '#9898A0',
-    border: 'rgba(229,229,234,0.14)',
-    chrome: 'bg-[#141416]/88  border-white/10 text-[#E5E5EA]',
+  bold: {
+    ...APPLE_READER_THEMES.bold,
+  },
+  calm: {
+    ...APPLE_READER_THEMES.calm,
+    paperTint: 'rgba(229, 213, 184, 0.34)',
+  },
+  focus: {
+    ...APPLE_READER_THEMES.focus,
+    paperTint: 'rgba(232, 228, 220, 0.22)',
+    narrowMeasure: true,
   },
 };
 
@@ -657,6 +680,7 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
       onWordTapped(cleaned, contextSentence, pageNumber);
     };
 
+    const themeToken = PDF_THEME_TOKENS[theme];
     return (
       <div
         onMouseUp={handleMouseUp}
@@ -665,14 +689,17 @@ const PdfPageCanvas: React.FC<PdfPageCanvasProps> = React.memo(
         style={{
           width: `${Math.round(dimensions.w)}px`,
           height: `${Math.round(dimensions.h)}px`,
-          // Note: Avoid CSS filter on day/paper modes — Safari WebKit drops large filtered canvases to white!
-          filter: theme === 'night' ? 'invert(0.88) hue-rotate(180deg) contrast(0.94)' : undefined,
+          // Note: Avoid CSS filter on light modes — Safari WebKit drops large filtered canvases to white!
+          filter: themeToken.canvasFilter,
         }}
       >
         <canvas ref={canvasRef} className="block" />
-        {/* Warm paper tint overlay without GPU-breaking CSS filter */}
-        {theme === 'paper' && rendered && (
-          <div className="pointer-events-none absolute inset-0 bg-[#F3E9D2]/22 mix-blend-multiply" />
+        {/* Warm paper / parchment / studio tint overlay without GPU-breaking CSS filter */}
+        {themeToken.paperTint && rendered && (
+          <div
+            className="pointer-events-none absolute inset-0 mix-blend-multiply"
+            style={{ backgroundColor: themeToken.paperTint }}
+          />
         )}
         {rendered && textSpans.length > 0 && (
           <div className="absolute inset-0 overflow-hidden" aria-label={`Page ${pageNumber} text layer`}>
@@ -771,7 +798,9 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   const [viewMode, setViewMode] = useState<'single' | 'spread' | 'scroll'>('single');
   const [fitMode, setFitMode] = useState<PdfFitMode>('auto');
   const [zoom, setZoom] = useState(1.0);
-  const [theme, setTheme] = useState<PdfThemeMode>(initialTheme);
+  const [theme, setTheme] = useState<PdfThemeMode>(() => normalizePdfTheme(initialTheme));
+  const [studyStudioOpen, setStudyStudioOpen] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [isScannedNotice, setIsScannedNotice] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(false);
 
@@ -913,9 +942,21 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   useEffect(() => {
     const ts = PDF_THEME_TOKENS[theme];
     window.dispatchEvent(
-      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: theme === 'night' } }),
+      new CustomEvent('one-library-reader-surface', { detail: { bg: ts.bg, isDark: ts.isDark } }),
     );
   }, [theme]);
+
+  const applyPdfTheme = useCallback((nextTheme: PdfThemeMode) => {
+    setTheme(nextTheme);
+    try {
+      const spec = APPLE_READER_THEMES[nextTheme];
+      saveReaderPreferences({
+        ...loadReaderPreferences(),
+        appleTheme: nextTheme,
+        bgPreset: spec.bgPreset,
+      });
+    } catch {}
+  }, []);
 
   useEffect(() => {
     try {
@@ -1849,7 +1890,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       }
       return pageImagePreviewMap[pg];
     };
-    const nightFilter = theme === 'night' ? 'invert(0.88) hue-rotate(180deg) contrast(0.94)' : undefined;
+    const nightFilter = PDF_THEME_TOKENS[theme].canvasFilter;
     if (isSpreadActive) {
       const p1 = spreadBasePage;
       const p2 = p1 + 1 <= numPages ? p1 + 1 : undefined;
@@ -1934,23 +1975,43 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         try { window.localStorage.setItem(READER_FONT_STORAGE_KEY, String(size)); } catch {}
       }
       const themeName = String(patch.appleTheme || patch.bgPreset || '');
-      if (/night|dark/i.test(themeName)) setTheme('night');
-      else if (/paper|sepia|calm/i.test(themeName)) setTheme('paper');
-      else if (/day|light|white/i.test(themeName)) setTheme('day');
+      if (themeName) setTheme(normalizePdfTheme(themeName));
     };
     window.addEventListener('one-reading-engine-preferences', handlePreferences);
     return () => window.removeEventListener('one-reading-engine-preferences', handlePreferences);
   }, []);
 
-  // Keyboard navigation (RTL-aware, spread-step-aware)
+  // Keyboard navigation (Cmd+F search, RTL-aware, spread-step-aware)
   useEffect(() => {
     const pageStep = isSpreadActive ? 2 : 1;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setShowSearch(true);
+        setShowToc(false);
+        setShowNotes(false);
+        setShowReaderSettings(false);
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }, 30);
+        return;
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        if (e.key === 'Escape') (e.target as HTMLElement).blur();
+        return;
+      }
       if (e.key === 'Escape') {
-        if (tappedWord) setTappedWord(null);
+        if (studyStudioOpen) setStudyStudioOpen(false);
+        else if (tappedWord) setTappedWord(null);
         else if (showSearch) setShowSearch(false);
         else if (showToc) setShowToc(false);
+        else if (showNotes) setShowNotes(false);
         else if (showReaderSettings) setShowReaderSettings(false);
         else if (selectedSnippet) setSelectedSnippet(null);
         else if (chromeVisible) setChromeVisible(false);
@@ -1974,7 +2035,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [chromeVisible, currentPage, displayMode, goToPage, isSpreadActive, rtl, selectedSnippet, showReaderSettings, showSearch, showToc, tappedWord, viewMode]);
+  }, [chromeVisible, currentPage, displayMode, goToPage, isSpreadActive, rtl, selectedSnippet, showNotes, showReaderSettings, showSearch, showToc, studyStudioOpen, tappedWord, viewMode]);
 
   // The unified reader engine can drive the authentic PDF renderer without owning its canvas.
   useEffect(() => {
@@ -2008,7 +2069,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         return;
       }
       if (!pdfDoc) return;
-      const q = searchQuery.trim().toLowerCase();
+      const q = searchQuery.trim();
       const hits: PdfSearchHit[] = [];
       const maxScan = Math.min(numPages, 180);
       for (let p = 1; p <= maxScan && hits.length < 40; p += 1) {
@@ -2023,10 +2084,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             txt = '';
           }
         }
-        const idx = txt.toLowerCase().indexOf(q);
-        if (idx >= 0) {
-          const start = Math.max(0, idx - 32);
-          const end = Math.min(txt.length, idx + q.length + 52);
+        const matchRanges = findTextMatchRanges(txt, q);
+        if (matchRanges.length > 0) {
+          const first = matchRanges[0];
+          const start = Math.max(0, first.start - 32);
+          const end = Math.min(txt.length, first.end + 52);
           hits.push({
             pageNumber: p,
             snippet: `${start > 0 ? '…' : ''}${txt.slice(start, end)}${end < txt.length ? '…' : ''}`,
@@ -2054,8 +2116,8 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
   }, [currentPage, isSpreadActive, numPages, rtl, spreadBasePage, viewMode]);
 
   const controlsActive = chromeVisible || showToc || showSearch || showNotes || showReaderSettings;
-  const glassSurfaceBg = theme === 'night' ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
-  const glassBorder = theme === 'night' ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
+  const glassSurfaceBg = tStyle.isDark ? 'rgba(30,29,26,0.74)' : 'rgba(252,249,242,0.76)';
+  const glassBorder = tStyle.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(33,28,22,0.10)';
   const remainingPdfPages = Math.max(0, numPages - (isSpreadActive && spreadBasePage + 1 <= numPages ? spreadBasePage + 1 : currentPage));
   const pdfProgressPct = numPages > 0 ? Math.min(100, Math.max(2, Math.round((currentPage / numPages) * 100))) : 0;
   const readerChromeCaption =
@@ -2068,7 +2130,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
     title: book.title,
     caption: readerChromeCaption,
     progress: pdfProgressPct,
-    dark: theme === 'night',
+    dark: tStyle.isDark,
     direction: locale === 'ar' ? 'rtl' : 'ltr',
   };
 
@@ -2156,7 +2218,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
       <ReaderChrome
         title={book.title}
         visible={controlsActive}
-        dark={theme === 'night'}
+        dark={tStyle.isDark}
         surfaceColor={tStyle.bg}
         progress={pdfProgressPct}
         caption={readerChromeCaption}
@@ -2171,7 +2233,29 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           (pageTextCacheRef.current.get(currentPage) || `Page ${currentPage}`).slice(0, 120),
         )}
         locale={locale}
+        topTrailingActions={
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setStudyStudioOpen(true);
+            }}
+            title={locale === 'en' ? 'Whole-Book Study Studio (ZH/AR/EN PDF & Exam Notes)' : locale === 'ar' ? 'استوديو دراسة الكتاب الشامل' : '整书精讲 · 三语精华 PDF 与考点'}
+            className={`one-reader-chrome__pill ${studyStudioOpen ? 'is-active' : ''}`}
+          >
+            <GraduationCap size={14} strokeWidth={1.9} />
+            <span>{locale === 'en' ? 'Study Studio' : locale === 'ar' ? 'ملخص شامل' : '整书精讲'}</span>
+          </button>
+        }
         actions={[
+          {
+            id: 'whole-book-essence',
+            label: locale === 'en' ? 'Whole-Book Study Studio' : locale === 'ar' ? 'خلاصة الكتاب الشاملة PDF' : '整书精讲 · 三语 PDF',
+            description: locale === 'en' ? 'ZH / AR / EN executive PDF + exam notes' : locale === 'ar' ? 'ملخص شامل بالعربية / الصينية / الإنجليزية' : '中/阿(RTL)/英精华 PDF · 逐页必考点',
+            icon: GraduationCap,
+            active: studyStudioOpen,
+            onSelect: () => setStudyStudioOpen(true),
+          },
           {
             id: 'contents',
             label: locale === 'en' ? 'Contents' : locale === 'ar' ? 'الفهرس' : '目录',
@@ -2186,13 +2270,14 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           },
           {
             id: 'search',
-            label: locale === 'en' ? 'Search in PDF' : locale === 'ar' ? 'البحث في PDF' : '全文搜索',
+            label: locale === 'en' ? 'Search in PDF (⌘F)' : locale === 'ar' ? 'البحث في PDF' : '全文搜索 (⌘F)',
             icon: Search,
             active: showSearch,
             onSelect: () => {
               setShowSearch(true);
               setShowToc(false);
               setShowNotes(false);
+              window.setTimeout(() => searchInputRef.current?.focus(), 30);
             },
           },
           {
@@ -2208,18 +2293,18 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
           },
           {
             id: 'appearance',
-            label: locale === 'en' ? 'Font & appearance' : locale === 'ar' ? 'الخط والمظهر' : '字体与主题设置',
+            label: locale === 'en' ? 'Font & 6 museum themes' : locale === 'ar' ? 'الخط والسمات الست' : '字体与 6 套阅读主题',
             icon: Type,
             active: showReaderSettings,
             onSelect: () => setShowReaderSettings(true),
           },
           {
             id: 'theme',
-            label: theme === 'night'
-              ? (locale === 'en' ? 'Warm paper theme' : locale === 'ar' ? 'المظهر الورقي' : '切换暖纸主题')
-              : (locale === 'en' ? 'Night theme' : locale === 'ar' ? 'المظهر الليلي' : '切换夜间主题'),
-            icon: theme === 'night' ? Sun : Moon,
-            onSelect: () => setTheme((value) => value === 'night' ? 'paper' : 'night'),
+            label: tStyle.isDark
+              ? (locale === 'en' ? 'Warm paper theme' : locale === 'ar' ? 'المظهر الورقي' : '切换书纸主题')
+              : (locale === 'en' ? 'Quiet night theme' : locale === 'ar' ? 'المظهر الهادئ الليلي' : '切换静谧夜间'),
+            icon: tStyle.isDark ? Sun : Moon,
+            onSelect: () => applyPdfTheme(tStyle.isDark ? 'paper' : 'quiet'),
           },
           {
             id: 'pdf-mode',
@@ -2357,26 +2442,41 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-between py-2">
-            <span className="text-[13px]">{locale === 'en' ? 'Theme' : locale === 'ar' ? 'المظهر' : '底色'}</span>
-            <div className="flex rounded-full border overflow-hidden" style={{ borderColor: glassBorder }}>
-              {(
-                [
-                  { id: 'paper', zh: '纸', en: 'Paper', ar: 'ورقي' },
-                  { id: 'day', zh: '日', en: 'Day', ar: 'نهاري' },
-                  { id: 'night', zh: '夜', en: 'Night', ar: 'ليلي' },
-                ] as Array<{ id: PdfThemeMode; zh: string; en: string; ar: string }>
-              ).map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  onClick={() => setTheme(o.id)}
-                  className="px-3 py-1 text-[12px]"
-                  style={theme === o.id ? { backgroundColor: '#9B5B2E', color: '#fff' } : undefined}
-                >
-                  {locale === 'en' ? o.en : locale === 'ar' ? o.ar : o.zh}
-                </button>
-              ))}
+          {/* 6 Museum Reader Themes matching APPLE_READER_THEMES */}
+          <div className="py-2 space-y-2">
+            <div className="flex items-center justify-between text-[12px] opacity-75">
+              <span>{locale === 'en' ? 'Themes' : locale === 'ar' ? 'السمات' : '阅读主题'}</span>
+              <span>{APPLE_READER_THEMES[theme].label[locale] || APPLE_READER_THEMES[theme].label.zh}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {APPLE_READER_THEME_LIST.map((opt) => {
+                const active = theme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => applyPdfTheme(opt.id)}
+                    className={`flex flex-col items-center justify-center py-2 px-1.5 rounded-lg border transition-all cursor-pointer ${
+                      active ? 'ring-2 ring-[#9B5B2E] scale-[1.02]' : 'hover:opacity-90'
+                    }`}
+                    style={{
+                      backgroundColor: opt.bg,
+                      color: opt.ink,
+                      borderColor: active ? '#9B5B2E' : 'rgba(128,120,110,0.22)',
+                    }}
+                  >
+                    <span
+                      className="text-[16px] leading-none mb-1"
+                      style={{ fontWeight: opt.fontWeight, fontFamily: effectiveFontCss }}
+                    >
+                      Aa
+                    </span>
+                    <span className="text-[10.5px] opacity-80 tracking-tight">
+                      {opt.label[locale] || opt.label.zh}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -2527,10 +2627,11 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                   className="flex gap-1.5"
                 >
                   <input
+                    ref={searchInputRef}
                     type="search"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={locale === 'en' ? 'Find in document…' : locale === 'ar' ? 'ابحث في الصفحات…' : '搜索正文关键词…'}
+                    placeholder={locale === 'en' ? 'Find in document…' : locale === 'ar' ? 'ابحث في الصفحات…' : '搜索正文关键词（支持阿语去标音）…'}
                     className="flex-1 px-3 py-1.5 rounded-full text-[13px] bg-black/5 dark:bg-white/10 outline-none"
                   />
                   <button
@@ -2811,7 +2912,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             </div>
           ) : displayMode === 'reader' ? (
             /* ===== MODE A: NATIVE PLATFORM INTERACTIVE TYPOGRAPHY (Every Word Tappable!) ===== */
-            <div className="min-h-full w-full flex flex-col max-w-4xl mx-auto">
+            <div className={`min-h-full w-full flex flex-col mx-auto ${tStyle.narrowMeasure ? 'max-w-2xl' : 'max-w-4xl'}`}>
 
               {/* Loading initial page text (before first streamed characters arrive) */}
               {readerLoadingPage === currentPage && !activeReaderText ? (
@@ -2859,6 +2960,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
                         ? '"Amiri", "Noto Naskh Arabic", "Scheherazade New", Georgia, serif'
                         : '"Noto Serif SC", "Songti SC", "New York", Georgia, serif'),
                     fontSize: `${readerFontSize}px`,
+                    fontWeight: tStyle.fontWeight,
                     lineHeight: activeTextIsArabic ? 2.15 : 1.9,
                     unicodeBidi: 'plaintext',
                   }}
@@ -3140,7 +3242,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             bookLanguage={book.language}
             pageNumber={fastTranslateTarget.page}
             locale={locale}
-            dark={theme === 'night'}
+            dark={tStyle.isDark}
             onClose={() => setFastTranslateTarget(null)}
             onHighlight={
               onSaveHighlight
@@ -3169,7 +3271,7 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
             pageNumber={tappedWord.pageNumber}
             chapterId={`page_${tappedWord.pageNumber}`}
             locale={locale}
-            dark={theme === 'night'}
+            dark={tStyle.isDark}
             onClose={() => setTappedWord(null)}
             onDeepDive={(action, w, ctx) => {
               if (action === 'translate' && ctx) {
@@ -3189,6 +3291,30 @@ export const PdfReader2: React.FC<PdfReader2Props> = ({
         </div>
         {flip && <PaperFlipOverlay flip={flip} metricsRef={flipMetricsRef} onDone={flipDone} />}
         </div>
+
+      <WholeBookStudyStudioModal
+        open={studyStudioOpen}
+        book={book}
+        units={
+          outline.length > 0
+            ? outline.map((node, idx) => ({
+                unitIndex: idx + 1,
+                unitLabel: `P.${node.pageNumber} · ${node.title}`,
+                text: pageTextMap[node.pageNumber] || pageTextCacheRef.current.get(node.pageNumber) || '',
+              }))
+            : Object.entries(pageTextMap)
+                .map(([pg, txt]) => ({ page: Number(pg), text: txt }))
+                .sort((a, b) => a.page - b.page)
+                .map((item) => ({
+                  unitIndex: item.page,
+                  unitLabel: locale === 'en' ? `Page ${item.page}` : locale === 'ar' ? `صفحة ${item.page}` : `第 ${item.page} 页`,
+                  text: item.text,
+                }))
+        }
+        currentExcerpt={activeReaderText || pageTextCacheRef.current.get(currentPage) || ''}
+        dark={tStyle.isDark}
+        onClose={() => setStudyStudioOpen(false)}
+      />
 
     </div>
   );

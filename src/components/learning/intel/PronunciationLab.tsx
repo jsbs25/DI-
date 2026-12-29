@@ -1,10 +1,23 @@
-// ONE LANGUAGE INTELLIGENCE —— 发音训练
-// 目标句展示 + 示范朗读（谷歌声音）→ 录音识别（复用跟读实验室的浏览器语音识别方式，语言锁定目标语）
-// → 识别匹配度结果（诚实标注：这是识别文本与目标文本的匹配度，不是音素级发音评分）
-// + 阿拉伯语字母 / 长短元音专项提示 + 本轮进步记录。没听清时诚实提示重说，不给假分。
+// ONE LANGUAGE INTELLIGENCE —— 发音训练（含实时声波波形 + 录音 A/B 对比）
+// 目标句展示 + 示范朗读（谷歌声音）→ WebAudio AnalyserNode 实时声波 + MediaRecorder 录音 + 浏览器语音识别
+// → 「播放我的录音 vs 听标准示范」A/B 对比 + 识别匹配度结果（诚实标注：识别匹配度而非音素级评分）
+// + 阿拉伯语字母 / 长短元音专项提示 + 本轮进步记录。
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, History, Loader2, Mic, MicOff, RotateCcw, Volume2, XCircle } from 'lucide-react';
+import {
+  Activity,
+  CheckCircle2,
+  History,
+  Loader2,
+  Mic,
+  MicOff,
+  Play,
+  Repeat,
+  RotateCcw,
+  Square,
+  Volume2,
+  XCircle,
+} from 'lucide-react';
 import { speakExpressively, stopExpressiveSpeech } from '../../../utils/expressiveSpeech.ts';
 import { accentVariantsFor, loadTutorAccent } from '../tutorPrefs.ts';
 import type { Language } from '../../../types/index.ts';
@@ -22,7 +35,7 @@ export interface PronunciationLabProps {
   targetLang?: string;
 }
 
-/** 内置练习句（阿拉伯语全标音，方便练长短元音；其他语言给日常句） */
+/** 内置练习句（覆盖 8 门核心语言；阿拉伯语全标音方便练长短元音） */
 const PRESET_SENTENCES: Record<string, string[]> = {
   ar: [
     'القِرَاءَةُ غِذَاءُ العَقْلِ وَمِفْتَاحُ العَالَمِ الوَاسِعِ.',
@@ -34,6 +47,36 @@ const PRESET_SENTENCES: Record<string, string[]> = {
     'Reading opens a new window onto the world.',
     'Practice makes progress, one sentence at a time.',
     'Thank you for helping me learn today.',
+  ],
+  fr: [
+    'La lecture ouvre une nouvelle fenêtre sur le monde.',
+    'Chaque jour est une occasion d’apprendre quelque chose de nouveau.',
+    'Merci beaucoup pour votre aide précieuse aujourd’hui.',
+  ],
+  es: [
+    'La lectura abre una nueva ventana hacia el mundo.',
+    'Cada día es una oportunidad para aprender una palabra nueva.',
+    'Muchas gracias por ayudarme a practicar hoy.',
+  ],
+  ja: [
+    '読書は世界への新しい窓を開いてくれます。',
+    '毎日の小さな積み重ねが、確かな力になります。',
+    '今日は一緒に練習してくれてありがとうございます。',
+  ],
+  ko: [
+    '독서는 세상을 향한 새로운 창을 열어 줍니다.',
+    '매일 조금씩 연습하면 분명히 실력이 늘어납니다.',
+    '오늘 함께 연습해 주셔서 정말 감사합니다.',
+  ],
+  de: [
+    'Lesen öffnet ein neues Fenster zur Welt.',
+    'Jeder Tag ist eine Gelegenheit, etwas Neues zu lernen.',
+    'Vielen Dank für deine geduldige Hilfe heute.',
+  ],
+  zh: [
+    '阅读为思想打开一扇通往世界的新窗。',
+    '每天刻意练习十分钟，日积月累便见成效。',
+    '非常感谢你今天耐心陪我练习口语发音。',
   ],
 };
 
@@ -56,29 +99,238 @@ interface SessionRecord {
 export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, targetLang = 'ar' }) => {
   const zh = lang === 'zh';
   const base = targetLang.toLowerCase().split('-')[0];
-  const presets = PRESET_SENTENCES[base] ?? PRESET_SENTENCES.ar;
+  const presets = PRESET_SENTENCES[base] ?? PRESET_SENTENCES.en;
   const [target, setTarget] = useState(presets[0]);
   const [customTarget, setCustomTarget] = useState('');
   const [recording, setRecording] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
   const [transcript, setTranscript] = useState('');
   const [unsupported, setUnsupported] = useState(false);
+  const [micDenied, setMicDenied] = useState(false);
   const [heardNothing, setHeardNothing] = useState(false);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<PronunciationCheckResult | null>(null);
   const [records, setRecords] = useState<SessionRecord[]>([]);
   const [error, setError] = useState('');
-  const recognitionRef = useRef<any>(null);
 
-  useEffect(() => () => {
-    stopExpressiveSpeech();
+  // A/B playback state
+  const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
+  const [recordedDurationSec, setRecordedDurationSec] = useState<number>(0);
+  const [playingUser, setPlayingUser] = useState(false);
+  const [playingAb, setPlayingAb] = useState(false);
+
+  const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const recordStartMsRef = useRef<number>(0);
+  const timerRef = useRef<number | null>(null);
+  const userAudioRef = useRef<HTMLAudioElement | null>(null);
+  const recordedUrlRef = useRef<string | null>(null);
+  const abCancelRef = useRef<boolean>(false);
+
+  // Sync preset sentence when targetLang switches from the Hub header
+  useEffect(() => {
+    const nextPresets = PRESET_SENTENCES[base] ?? PRESET_SENTENCES.en;
+    setTarget(nextPresets[0]);
+    setResult(null);
+    setTranscript('');
+    setHeardNothing(false);
+    setError('');
+  }, [base]);
+
+  const stopAudioCapture = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
     try {
-      recognitionRef.current?.stop();
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        mediaRecorderRef.current.stop();
+      }
     } catch {}
+    mediaRecorderRef.current = null;
+
+    if (mediaStreamRef.current) {
+      for (const track of mediaStreamRef.current.getTracks()) {
+        try {
+          track.stop();
+        } catch {}
+      }
+      mediaStreamRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    analyserRef.current = null;
   }, []);
 
-  const speakDemo = useCallback(() => {
-    void speakExpressively({ text: target, lang: targetLang, module: 'language', emotion: 'warm_tutor', voiceName: 'Charon' });
-  }, [target, targetLang]);
+  const stopPlayback = useCallback(() => {
+    abCancelRef.current = true;
+    setPlayingAb(false);
+    stopExpressiveSpeech();
+    if (userAudioRef.current) {
+      try {
+        userAudioRef.current.pause();
+        userAudioRef.current.currentTime = 0;
+      } catch {}
+    }
+    setPlayingUser(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopPlayback();
+      stopAudioCapture();
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      if (recordedUrlRef.current) {
+        URL.revokeObjectURL(recordedUrlRef.current);
+        recordedUrlRef.current = null;
+      }
+    };
+  }, [stopAudioCapture, stopPlayback]);
+
+  // Draw live WebAudio waveform on <canvas> while recording
+  const startWaveformLoop = useCallback((analyser: AnalyserNode) => {
+    const bufferLength = analyser.fftSize;
+    const dataArray = new Uint8Array(bufferLength);
+
+    const draw = () => {
+      const canvas = canvasRef.current;
+      if (!canvas || !analyserRef.current) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const targetW = Math.max(240, Math.floor(rect.width * dpr));
+      const targetH = Math.max(72, Math.floor(rect.height * dpr));
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
+      }
+
+      analyser.getByteTimeDomainData(dataArray);
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Subtle center baseline
+      ctx.strokeStyle = 'rgba(138, 127, 114, 0.25)';
+      ctx.lineWidth = Math.max(1, dpr);
+      ctx.beginPath();
+      ctx.moveTo(0, canvas.height / 2);
+      ctx.lineTo(canvas.width, canvas.height / 2);
+      ctx.stroke();
+
+      // Acoustic waveform
+      const strokeColor =
+        getComputedStyle(canvas).getPropertyValue('--i2-brand').trim() || '#B45309';
+      ctx.lineWidth = Math.max(2, 2.2 * dpr);
+      ctx.strokeStyle = strokeColor;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+
+      const sliceWidth = canvas.width / bufferLength;
+      let x = 0;
+      for (let i = 0; i < bufferLength; i++) {
+        const v = (dataArray[i] - 128) / 128;
+        const y = canvas.height / 2 + v * (canvas.height * 0.42);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+        x += sliceWidth;
+      }
+      ctx.stroke();
+
+      rafRef.current = requestAnimationFrame(draw);
+    };
+
+    rafRef.current = requestAnimationFrame(draw);
+  }, []);
+
+  const speakDemo = useCallback(async () => {
+    stopPlayback();
+    await speakExpressively({
+      text: target,
+      lang: targetLang,
+      module: 'language',
+      emotion: 'warm_tutor',
+      voiceName: 'Charon',
+    });
+  }, [stopPlayback, target, targetLang]);
+
+  const playUserRecording = useCallback(async () => {
+    if (!recordedAudioUrl) return;
+    if (playingUser && userAudioRef.current) {
+      userAudioRef.current.pause();
+      userAudioRef.current.currentTime = 0;
+      setPlayingUser(false);
+      return;
+    }
+    stopExpressiveSpeech();
+    const audio = new Audio(recordedAudioUrl);
+    userAudioRef.current = audio;
+    setPlayingUser(true);
+    return new Promise<void>((resolve) => {
+      audio.onended = () => {
+        setPlayingUser(false);
+        resolve();
+      };
+      audio.onerror = () => {
+        setPlayingUser(false);
+        resolve();
+      };
+      void audio.play().catch(() => {
+        setPlayingUser(false);
+        resolve();
+      });
+    });
+  }, [playingUser, recordedAudioUrl]);
+
+  const runAbCompare = useCallback(async () => {
+    if (!recordedAudioUrl) return;
+    if (playingAb) {
+      stopPlayback();
+      return;
+    }
+    stopPlayback();
+    abCancelRef.current = false;
+    setPlayingAb(true);
+    try {
+      await speakExpressively({
+        text: target,
+        lang: targetLang,
+        module: 'language',
+        emotion: 'warm_tutor',
+        voiceName: 'Charon',
+      });
+      if (abCancelRef.current) return;
+      await new Promise((r) => window.setTimeout(r, 380));
+      if (abCancelRef.current) return;
+      const audio = new Audio(recordedAudioUrl);
+      userAudioRef.current = audio;
+      setPlayingUser(true);
+      await new Promise<void>((resolve) => {
+        audio.onended = () => resolve();
+        audio.onerror = () => resolve();
+        void audio.play().catch(() => resolve());
+      });
+      setPlayingUser(false);
+    } finally {
+      setPlayingAb(false);
+    }
+  }, [playingAb, recordedAudioUrl, stopPlayback, target, targetLang]);
 
   const runCheck = useCallback(
     async (recognized: string) => {
@@ -86,47 +338,111 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
       setChecking(true);
       setError('');
       try {
-        const res = await languageIntelApi.pronunciationCheck({ targetLang, targetText: target, recognizedText: recognized });
+        const res = await languageIntelApi.pronunciationCheck({
+          targetLang,
+          targetText: target,
+          recognizedText: recognized,
+        });
         setResult(res);
-        setRecords((prev) => [
-          { target, recognized, score: res.matchScore, at: new Date().toISOString() },
-          ...prev,
-        ].slice(0, 10));
+        setRecords((prev) =>
+          [{ target, recognized, score: res.matchScore, at: new Date().toISOString() }, ...prev].slice(0, 10),
+        );
       } catch (err) {
         setError(errorMessage(err));
       } finally {
         setChecking(false);
       }
     },
-    [target, targetLang]
+    [target, targetLang],
   );
 
-  // 录音识别：与 ShadowingImmersionLab 同一套方式（浏览器 SpeechRecognition，语言锁定目标语偏好 locale）
-  const toggleRecording = () => {
+  // Start/Stop synchronized WebAudio Analyser + MediaRecorder + SpeechRecognition
+  const toggleRecording = async () => {
     if (recording) {
       try {
         recognitionRef.current?.stop();
       } catch {}
+      stopAudioCapture();
       setRecording(false);
       return;
     }
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRec) {
-      setUnsupported(true);
-      return;
-    }
-    stopExpressiveSpeech();
+
+    stopPlayback();
     setUnsupported(false);
+    setMicDenied(false);
     setHeardNothing(false);
     setTranscript('');
     setResult(null);
     setError('');
+    setRecordingSec(0);
+
+    // 1) Start WebAudio AnalyserNode + MediaRecorder for live acoustic waveform & A/B replay
+    let hasMicStream = false;
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        mediaStreamRef.current = stream;
+        hasMicStream = true;
+
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 1024;
+          analyser.smoothingTimeConstant = 0.82;
+          source.connect(analyser);
+          audioCtxRef.current = ctx;
+          analyserRef.current = analyser;
+          startWaveformLoop(analyser);
+        }
+
+        if (typeof MediaRecorder !== 'undefined') {
+          chunksRef.current = [];
+          const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+          const mimeType = preferredTypes.find((t) => MediaRecorder.isTypeSupported?.(t));
+          const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+          recorder.ondataavailable = (ev) => {
+            if (ev.data && ev.data.size > 0) chunksRef.current.push(ev.data);
+          };
+          recorder.onstop = () => {
+            if (chunksRef.current.length > 0) {
+              const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+              const nextUrl = URL.createObjectURL(blob);
+              if (recordedUrlRef.current) URL.revokeObjectURL(recordedUrlRef.current);
+              recordedUrlRef.current = nextUrl;
+              setRecordedAudioUrl(nextUrl);
+              setRecordedDurationSec(Math.max(0.5, (Date.now() - recordStartMsRef.current) / 1000));
+            }
+          };
+          mediaRecorderRef.current = recorder;
+          recorder.start(120);
+        }
+      } catch {
+        setMicDenied(true);
+      }
+    }
+
+    // 2) Start browser SpeechRecognition for automatic transcript match scoring
+    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setUnsupported(true);
+      if (!hasMicStream) return;
+      recordStartMsRef.current = Date.now();
+      setRecording(true);
+      timerRef.current = window.setInterval(() => {
+        setRecordingSec(Math.round((Date.now() - recordStartMsRef.current) / 100) / 10);
+      }, 100);
+      return;
+    }
+
     const locale = loadTutorAccent(base) || accentVariantsFor(base)[0]?.locale || (base === 'ar' ? 'ar-SA' : 'en-US');
     const rec = new SpeechRec();
     rec.lang = locale;
     rec.interimResults = true;
     rec.continuous = false;
     let heardText = '';
+
     rec.onresult = (event: any) => {
       const text = Array.from(event.results || [])
         .map((r: any) => r[0]?.transcript || '')
@@ -136,6 +452,7 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
       setTranscript(text);
     };
     rec.onend = () => {
+      stopAudioCapture();
       setRecording(false);
       if (!heardText.trim()) {
         setHeardNothing(true);
@@ -144,14 +461,22 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
       }
     };
     rec.onerror = () => {
+      stopAudioCapture();
       setRecording(false);
       if (!heardText.trim()) setHeardNothing(true);
     };
+
     recognitionRef.current = rec;
+    recordStartMsRef.current = Date.now();
     setRecording(true);
+    timerRef.current = window.setInterval(() => {
+      setRecordingSec(Math.round((Date.now() - recordStartMsRef.current) / 100) / 10);
+    }, 100);
+
     try {
       rec.start();
     } catch {
+      stopAudioCapture();
       setRecording(false);
     }
   };
@@ -166,14 +491,16 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
           <span>{zh ? '智能学习' : 'Smart Learning'}</span>
           <span aria-hidden="true">·</span>
           <span>{targetLangLabelZh(targetLang)}</span>
+          <span aria-hidden="true">·</span>
+          <span>{zh ? '声波波形 & A/B 对比' : 'Acoustic Waveform & A/B Replay'}</span>
         </div>
         <h2 className="qh-serif mt-1 text-xl font-semibold tracking-tight text-[color:var(--color-one-text)]">
-          {zh ? '发音训练' : 'Pronunciation'}
+          {zh ? '发音训练实验室' : 'Pronunciation Lab'}
         </h2>
         <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">
           {zh
-            ? '先听示范，再开口读。系统会把识别到的文字和目标句比对，给出识别匹配度——这是「识别得对不对」，不是音素级发音评分。'
-            : 'Listen to the model, then read aloud. You get a recognition match score — how well your speech was recognized, not a phoneme-level pronunciation grade.'}
+            ? '先听示范，再开口读。实时声波可视化会记录你的真实原声，便于随时与标准示范进行 A/B 对比；系统同时给出语音识别匹配度（非音素级评分）。'
+            : 'Listen to the model, then read aloud. Live acoustic waveform captures your voice for instant A/B playback against the model alongside a recognition match score.'}
         </p>
       </header>
 
@@ -231,47 +558,136 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
         </div>
       </section>
 
-      {/* 示范 + 录音 */}
+      {/* 示范 + 实时声波 + 录音 + A/B 对比 */}
       <section className="i2-card p-5" aria-label={zh ? '练习' : 'Practice'}>
         <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '目标句' : 'Target'}</p>
-        <p dir={tp.dir} lang={tp.lang} className={`${tp.className} mt-2 text-[22px] text-[color:var(--color-one-text)]`} style={tp.style}>
+        <p
+          dir={tp.dir}
+          lang={tp.lang}
+          className={`${tp.className} mt-2 text-[22px] text-[color:var(--color-one-text)]`}
+          style={tp.style}
+        >
           {target}
         </p>
+
+        {/* Live Acoustic Waveform Canvas */}
+        <div className="mt-4 overflow-hidden rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/70 p-3">
+          <div className="mb-1.5 flex items-center justify-between text-[11px] text-[color:var(--color-one-text-dim)]">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <Activity className={`h-3.5 w-3.5 ${recording ? 'text-[var(--i2-danger)] animate-pulse' : 'text-[var(--i2-brand)]'}`} />
+              {recording
+                ? zh
+                  ? '实时声波采集中…'
+                  : 'Live Acoustic Waveform…'
+                : recordedAudioUrl
+                  ? zh
+                    ? `已录制原声（${recordedDurationSec.toFixed(1)}s）· 可直接 A/B 对比`
+                    : `Voice captured (${recordedDurationSec.toFixed(1)}s) · Ready for A/B replay`
+                  : zh
+                    ? '点击「开口读」启动实时声波与原声录制'
+                    : 'Click Read Aloud to start live waveform & voice recording'}
+            </span>
+            {recording && (
+              <span className="font-mono tabular-nums text-[var(--i2-danger)]">
+                ● {recordingSec.toFixed(1)}s
+              </span>
+            )}
+          </div>
+          <canvas
+            ref={canvasRef}
+            className="block h-[72px] w-full rounded-lg bg-[var(--color-one-surface)]/80"
+            aria-label={zh ? '实时声波波形图' : 'Live acoustic waveform'}
+          />
+        </div>
+
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={speakDemo}
+            onClick={() => void speakDemo()}
             className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--color-one-border)] px-4 text-sm font-medium text-[color:var(--color-one-text)] transition hover:border-[var(--i2-brand)] cursor-pointer sm:flex-none"
           >
             <Volume2 className="h-4 w-4 text-[var(--i2-brand)]" />
-            {zh ? '听示范（谷歌声音）' : 'Model voice'}
+            {zh ? '听标准示范' : 'Model Voice'}
           </button>
+
           <button
             type="button"
-            onClick={toggleRecording}
+            onClick={() => void toggleRecording()}
             className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-[var(--i2-on-brand)] transition cursor-pointer sm:flex-none ${
               recording ? 'bg-[var(--i2-danger)] hover:opacity-90' : 'bg-[var(--i2-brand)] hover:bg-[var(--i2-brand-hover)]'
             }`}
           >
             {recording ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-            {recording ? (zh ? '停止' : 'Stop') : zh ? '开口读' : 'Read aloud'}
+            {recording ? (zh ? '停止录音' : 'Stop') : zh ? '开口读（录音）' : 'Read Aloud'}
           </button>
+
+          {recordedAudioUrl && !recording && (
+            <>
+              <button
+                type="button"
+                onClick={() => void playUserRecording()}
+                className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-4 text-sm font-medium transition cursor-pointer sm:flex-none ${
+                  playingUser
+                    ? 'border-[var(--i2-brand)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)]'
+                    : 'border-[var(--color-one-border)] text-[color:var(--color-one-text)] hover:border-[var(--i2-brand)]'
+                }`}
+              >
+                {playingUser ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 text-[var(--i2-brand)]" />}
+                {playingUser ? (zh ? '停止播放' : 'Stop') : zh ? '播放我的录音' : 'Play My Voice'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void runAbCompare()}
+                className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-4 text-sm font-medium transition cursor-pointer sm:flex-none ${
+                  playingAb
+                    ? 'border-[var(--i2-brand)] bg-[var(--i2-brand)] text-[var(--i2-on-brand)]'
+                    : 'border-[var(--i2-border-strong)] bg-[var(--i2-brand-soft)] text-[var(--i2-brand)] hover:border-[var(--i2-brand)]'
+                }`}
+              >
+                <Repeat className="h-3.5 w-3.5" />
+                {playingAb
+                  ? zh
+                    ? '正在 A/B 对比…'
+                    : 'Playing A/B…'
+                  : zh
+                    ? 'A/B 对比（示范 → 我的录音）'
+                    : 'A/B Compare (Model → Mine)'}
+              </button>
+            </>
+          )}
         </div>
 
+        {micDenied && (
+          <p className="mt-3 text-xs leading-relaxed text-[var(--i2-warning)]">
+            {zh
+              ? '未获得麦克风权限，无法录制声波回放；请在浏览器地址栏允许麦克风访问后重试。'
+              : 'Microphone permission was denied, so waveform capture & A/B replay are paused. Allow mic access and retry.'}
+          </p>
+        )}
         {unsupported && (
           <p className="mt-3 text-xs leading-relaxed text-[var(--i2-warning)]">
-            {zh ? '当前浏览器不支持实时语音识别，可以用「听示范」多听几遍、自己跟读。' : 'Speech recognition is unavailable in this browser. Use the model voice and shadow along.'}
+            {zh
+              ? '当前浏览器不支持实时语音文字识别，但仍可录制原声并与「标准示范」进行 A/B 对比听辨。'
+              : 'Live speech-to-text recognition is unavailable in this browser, though you can still record and A/B compare your voice with the model.'}
           </p>
         )}
         {heardNothing && !recording && !transcript && (
           <p className="mt-3 text-xs leading-relaxed text-[var(--i2-warning)]">
-            {zh ? '没听清你刚才说的，这次不算分。靠近一点、声音大一点，再点「开口读」说一次吧。' : "I couldn't hear that clearly, so no score this time. Move closer and try again."}
+            {zh
+              ? '没听清你刚才说的，这次不算分。可以先点「播放我的录音」检查音量，再点「开口读」说一次吧。'
+              : "I couldn't hear that clearly, so no score this time. Play back your recording to check volume, then try again."}
           </p>
         )}
         {transcript && (
           <div className="mt-4 rounded-lg border border-[var(--i2-separator)] bg-[var(--i2-fill-secondary)] p-3.5">
             <p className="text-xs text-[color:var(--color-one-text-dim)]">{zh ? '识别到你说的' : 'Recognized'}</p>
-            <p dir={tp.dir} lang={tp.lang} className={`${tp.className} mt-1 text-[16px] text-[color:var(--color-one-text)]`} style={tp.style}>
+            <p
+              dir={tp.dir}
+              lang={tp.lang}
+              className={`${tp.className} mt-1 text-[16px] text-[color:var(--color-one-text)]`}
+              style={tp.style}
+            >
               {transcript}
             </p>
           </div>
@@ -288,14 +704,28 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
       {result && (
         <section className="i2-card p-5" aria-label={zh ? '结果' : 'Result'}>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">{zh ? '识别匹配度' : 'Recognition match'}</h3>
+            <h3 className="qh-serif text-sm font-semibold text-[color:var(--color-one-text)]">
+              {zh ? '识别匹配度' : 'Recognition match'}
+            </h3>
             <span className="text-3xl font-semibold tabular-nums text-[var(--i2-brand)]">{result.matchScore}%</span>
           </div>
           <p className="mt-1 text-xs text-[color:var(--color-one-text-dim)]">
-            {zh ? '识别匹配度，不是音素级发音评分——分数高说明识别到的词和目标句对得上。' : 'Recognition match, not a phoneme-level pronunciation score.'}
+            {zh
+              ? '识别匹配度，不是音素级发音评分——分数高说明识别到的词和目标句对得上。'
+              : 'Recognition match, not a phoneme-level pronunciation score.'}
           </p>
-          <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]" role="progressbar" aria-valuenow={Math.max(0, Math.min(100, Math.round(result.matchScore)))} aria-valuemin={0} aria-valuemax={100} aria-label={zh ? '识别匹配度' : 'Match'}>
-            <div className="h-full rounded-full bg-[var(--i2-brand)]" style={{ width: `${Math.max(0, Math.min(100, result.matchScore))}%` }} />
+          <div
+            className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--color-one-border)]"
+            role="progressbar"
+            aria-valuenow={Math.max(0, Math.min(100, Math.round(result.matchScore)))}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label={zh ? '识别匹配度' : 'Match'}
+          >
+            <div
+              className="h-full rounded-full bg-[var(--i2-brand)]"
+              style={{ width: `${Math.max(0, Math.min(100, result.matchScore))}%` }}
+            />
           </div>
           {(result.wordResults?.length ?? 0) > 0 && (
             <div dir={tp.dir} className="mt-4 flex flex-wrap gap-1.5">
@@ -316,7 +746,9 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
               ))}
             </div>
           )}
-          {result.feedback && <p className="mt-3 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">{result.feedback}</p>}
+          {result.feedback && (
+            <p className="mt-3 text-sm leading-relaxed text-[color:var(--color-one-text-muted)]">{result.feedback}</p>
+          )}
           {(result.tips?.length ?? 0) > 0 && (
             <ul className="mt-3 space-y-1.5">
               {result.tips!.map((t, i) => (
@@ -373,15 +805,24 @@ export const PronunciationLab: React.FC<PronunciationLabProps> = ({ lang, target
             {records.map((r, i) => (
               <li key={i} className="flex items-center gap-3 i2-card p-3.5">
                 <span className="shrink-0 text-base font-semibold tabular-nums text-[var(--i2-brand)]">{r.score}%</span>
-                <span dir={tp.dir} lang={tp.lang} className={`${tp.className} min-w-0 flex-1 truncate text-sm text-[color:var(--color-one-text)]`} style={tp.style}>
+                <span
+                  dir={tp.dir}
+                  lang={tp.lang}
+                  className={`${tp.className} min-w-0 flex-1 truncate text-sm text-[color:var(--color-one-text)]`}
+                  style={tp.style}
+                >
                   {r.target}
                 </span>
-                <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--color-one-text-dim)]">{formatDateTime(r.at)}</span>
+                <span className="shrink-0 text-[11px] tabular-nums text-[color:var(--color-one-text-dim)]">
+                  {formatDateTime(r.at)}
+                </span>
               </li>
             ))}
           </ul>
           <p className="mt-2 text-xs text-[color:var(--color-one-text-dim)]">
-            {zh ? '每次练习都会记进你的学习档案，长期进步在「学习档案」里看。' : 'Every attempt is saved to your learning archive.'}
+            {zh
+              ? '每次练习都会记进你的学习档案，长期进步在「学习档案」里看。'
+              : 'Every attempt is saved to your learning archive.'}
           </p>
         </section>
       )}

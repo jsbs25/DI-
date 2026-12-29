@@ -28,6 +28,7 @@ import {
 } from './agent/agentClient.ts';
 import { AtelierInkStage } from './components/atelier/AtelierInkStage.tsx';
 import { atelierInkBus } from './components/atelier/atelierInkBus.ts';
+import { oneCoreBus, type FloatingLiveCaptionState } from './core/unifiedCore.ts';
 
 // Resilient lazy wrapper: retries transient dynamic import / Vite dep-optimization fetch glitches
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -272,16 +273,20 @@ export default function App() {
     setPaletteMounted(true);
     setCommandOpen(true);
   }, []);
+  const toggleCommandPalette = useCallback(() => {
+    setPaletteMounted(true);
+    setCommandOpen((prev) => !prev);
+  }, []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        openCommandPalette();
+        toggleCommandPalette();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [openCommandPalette]);
+  }, [toggleCommandPalette]);
   // Interface 2.0 主页搜索入口：主页派发事件打开全局命令面板（复用现有搜索）
   useEffect(() => {
     const onOpenPalette = () => openCommandPalette();
@@ -419,6 +424,24 @@ export default function App() {
       setHasOpenedAiHub(true);
     }
   }, [currentTab]);
+  // 实时翻译保活：切页不中断麦克风与同传会话，并在其他页面提供悬浮双语字幕条
+  const [hasOpenedInterpreter, setHasOpenedInterpreter] = useState<boolean>(() => currentTab === 'interpreter');
+  useEffect(() => {
+    if (currentTab === 'interpreter') {
+      setHasOpenedInterpreter(true);
+    }
+  }, [currentTab]);
+  const [floatingCaption, setFloatingCaption] = useState<FloatingLiveCaptionState | null>(null);
+  const [floatingCaptionDismissed, setFloatingCaptionDismissed] = useState(false);
+  useEffect(() => {
+    const off = oneCoreBus.on('one:interpreter:live-caption', (state) => {
+      setFloatingCaption(state.active ? state : null);
+      if (state.isRecording && state.active) {
+        setFloatingCaptionDismissed(false);
+      }
+    });
+    return off;
+  }, []);
   const [knowledgeFocusNodeId, setKnowledgeFocusNodeId] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<any[]>([]);
   const [directOpenSeq, setDirectOpenSeq] = useState<number>(() => {
@@ -486,7 +509,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pagehide', onHide);
     };
-  }, [currentTab]);
+  }, []);
 
   // ── 阶段 3：转场方向 + 滚动恢复 ──
   // 方向：按 TAB_ORDER 比较新旧页签，向后走从右滑入、往回走从左滑入（只用 transform/opacity，尊重 reduced-motion 由 CSS 兜底）
@@ -559,6 +582,25 @@ export default function App() {
       return target;
     });
   }, [currentUser]);
+
+  // 跨模块统一导航总线（例如书库「待复习闪卡」胶囊 → 语言中心闪卡、或任意模块跳转指定书籍）
+  useEffect(() => {
+    const off = oneCoreBus.on('one:navigate', ({ tab, targetId }) => {
+      if (!tab) return;
+      if (tab === 'library' && targetId) {
+        setLibraryFocusBookId(targetId);
+        setLibraryFocusAutoRead(true);
+        setLibraryFocusSeq((s) => s + 1);
+      }
+      navigateToTab(tab);
+      if (tab === 'arabic-learning' && targetId) {
+        window.setTimeout(() => {
+          window.dispatchEvent(new CustomEvent('one:language-intent', { detail: { tab: targetId } }));
+        }, 140);
+      }
+    });
+    return off;
+  }, [navigateToTab]);
 
   const goBack = useCallback(() => {
     if (currentTabRef.current === 'chat' && mobileChatOpenRef.current) {
@@ -1409,6 +1451,15 @@ export default function App() {
               setLibraryFocusSeq((s) => s + 1);
               navigateToTab('library');
             }}
+            onOpenPersonalOs={() => setPersonalOsOpen(true)}
+            onSelectLang={setLang}
+            onAskAi={(prompt) => {
+              setHasOpenedAiHub(true);
+              navigateToTab('aihub');
+              window.setTimeout(() => {
+                window.dispatchEvent(new CustomEvent('one:ai:quick-prompt', { detail: { prompt } }));
+              }, 150);
+            }}
             onSearch={(q) => { setSearchQuery(q); }}
             wifeNames={currentUser?.memberNumber === '00002'}
             hideCommunication={!currentUser}
@@ -1502,7 +1553,7 @@ export default function App() {
         />)}
         {hasOpenedAiHub && (
           <div className={currentTab === 'aihub' ? `h-full w-full max-w-full box-border ${pageEnterClass}` : 'hidden'} aria-hidden={currentTab !== 'aihub'}>
-            <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} />
+            <AIHub lang={lang} theme={theme} onToggleTheme={toggleTheme} memberNumber={currentUser?.memberNumber} isBoss={Boolean(currentUser?.isBoss)} onBack={() => navigateToTab('globe')} onNavigateTab={navigateToTab} currentUser={currentUser} onOpenProfile={() => currentUser && setProfileModalUser(currentUser)} isActive={currentTab === 'aihub'} />
           </div>
         )}
         {hasOpenedLibrary && (
@@ -1519,6 +1570,7 @@ export default function App() {
               focusBookAutoRead={libraryFocusAutoRead}
               quickAction={libraryQuickAction}
               onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
+              isActive={currentTab === 'library'}
               headerCommSlot={currentUser ? (
                 <Suspense fallback={null}>
                 <FloatingCommWidget
@@ -1579,14 +1631,77 @@ export default function App() {
             />
           </div>
         )}
-        {currentTab === 'interpreter' && (
-          <div className={`h-[var(--one-vvh,100dvh)] w-full max-w-full overflow-hidden text-[var(--color-one-text)] ${pageEnterClass}`}>
+        {hasOpenedInterpreter && (
+          <div
+            className={
+              currentTab === 'interpreter'
+                ? `h-[var(--one-vvh,100dvh)] w-full max-w-full overflow-hidden text-[var(--color-one-text)] ${pageEnterClass}`
+                : 'hidden'
+            }
+            aria-hidden={currentTab !== 'interpreter'}
+          >
             <OneInterpreter
               lang={lang}
               theme={theme}
               onToggleTheme={toggleTheme}
               onNavigateHome={() => navigateToTab('globe')}
+              isActive={currentTab === 'interpreter'}
             />
+          </div>
+        )}
+        {floatingCaption && floatingCaption.active && !floatingCaptionDismissed && currentTab !== 'interpreter' && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-[calc(4.75rem+var(--one-safe-bottom))] left-1/2 -translate-x-1/2 z-[76] w-[min(94vw,640px)] rounded-2xl border border-[#141413]/15 bg-[#141413]/92 px-4 py-2.5 text-[#FAF9F5] shadow-[0_14px_40px_rgba(20,20,19,0.28)] backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#FAF9F5]/70">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className={`inline-block h-2 w-2 rounded-full ${floatingCaption.isRecording ? 'bg-[#E34D41] animate-pulse' : 'bg-emerald-400'}`} />
+                <span className="font-medium text-[#FAF9F5]">
+                  {lang === 'ar' ? 'الترجمة الفورية نشطة' : lang === 'en' ? 'Live Translation Active' : '后台同声传译运行中'}
+                </span>
+                <span className="font-mono text-[10px] opacity-75">
+                  {floatingCaption.sourceLang.toUpperCase()} → {floatingCaption.targetLang.toUpperCase()}
+                </span>
+                {typeof floatingCaption.latencyMs === 'number' && floatingCaption.latencyMs > 0 && (
+                  <span className="font-mono text-[10px] text-emerald-300">
+                    {Math.round(floatingCaption.latencyMs)}ms
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => navigateToTab('interpreter')}
+                  className="rounded-full bg-[#FAF9F5]/14 px-2.5 py-0.5 text-[11px] text-[#FAF9F5] hover:bg-[#FAF9F5]/24 transition-colors cursor-pointer"
+                >
+                  {lang === 'ar' ? 'العودة' : lang === 'en' ? 'Open Studio' : '返回翻译台'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFloatingCaptionDismissed(true)}
+                  aria-label="Close floating subtitle"
+                  className="rounded-full p-1 text-[#FAF9F5]/65 hover:bg-[#FAF9F5]/15 hover:text-[#FAF9F5] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            {(floatingCaption.translatedText || floatingCaption.sourceText) && (
+              <div className="mt-1.5 space-y-0.5">
+                {floatingCaption.sourceText && (
+                  <p className="truncate text-[11.5px] text-[#FAF9F5]/68">
+                    {floatingCaption.sourceText}
+                  </p>
+                )}
+                {floatingCaption.translatedText && (
+                  <p className="line-clamp-2 text-[14px] font-medium leading-snug text-[#FAF9F5]">
+                    {floatingCaption.translatedText}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
         )}
         {currentTab === 'console' && (
