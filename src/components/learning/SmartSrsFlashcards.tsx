@@ -16,7 +16,46 @@ import {
 import type { Language } from '../../types/index.ts';
 import { languageIntelApi, type FsrsPreview, type VocabCard as ServerVocabCard } from './intel/api.ts';
 
-export type FlashcardLang = 'en' | 'ar' | 'es' | 'fr';
+export type FlashcardLang = 'ar' | 'en' | 'es' | 'fr' | 'ja' | 'ko' | 'zh' | 'de' | 'ru' | 'it';
+
+const SUPPORTED_FLASHCARD_LANGS: readonly FlashcardLang[] = [
+  'ar',
+  'en',
+  'es',
+  'fr',
+  'ja',
+  'ko',
+  'zh',
+  'de',
+  'ru',
+  'it',
+] as const;
+
+const FLASHCARD_LANG_LABELS: Record<FlashcardLang, string> = {
+  ar: 'العربية 阿拉伯语',
+  en: 'English 英语',
+  es: 'Español 西班牙语',
+  fr: 'Français 法语',
+  ja: '日本語 日语',
+  ko: '한국어 韩语',
+  zh: '中文',
+  de: 'Deutsch 德语',
+  ru: 'Русский 俄语',
+  it: 'Italiano 意大利语',
+};
+
+const FLASHCARD_LANG_SHORT: Record<FlashcardLang, string> = {
+  ar: 'العربية',
+  en: 'English',
+  es: 'Español',
+  fr: 'Français',
+  ja: '日本語',
+  ko: '한국어',
+  zh: '中文',
+  de: 'Deutsch',
+  ru: 'Русский',
+  it: 'Italiano',
+};
 
 export interface SrsFlashcard {
   id: string;
@@ -51,8 +90,12 @@ function isServerCard(card: SrsFlashcard): boolean {
 }
 
 function mapServerCard(c: ServerVocabCard): SrsFlashcard {
-  const rawLang = String((c as { targetLang?: string }).targetLang || (c as { lang?: string }).lang || 'en');
-  const lang: FlashcardLang = (['en', 'ar', 'es', 'fr'] as string[]).includes(rawLang) ? (rawLang as FlashcardLang) : 'en';
+  const rawLang = String((c as { targetLang?: string }).targetLang || (c as { lang?: string }).lang || 'en')
+    .toLowerCase()
+    .split('-')[0];
+  const lang: FlashcardLang = (SUPPORTED_FLASHCARD_LANGS as readonly string[]).includes(rawLang)
+    ? (rawLang as FlashcardLang)
+    : 'en';
   const ex0 = Array.isArray(c.examples) ? c.examples[0] : undefined;
   const example =
     typeof ex0 === 'string'
@@ -193,6 +236,10 @@ const STARTER_CARDS: Array<Omit<SrsFlashcard, 'repetitions' | 'intervalDays' | '
 
 function detectLang(text: string): FlashcardLang {
   if (/[\u0600-\u06FF]/.test(text)) return 'ar';
+  if (/[\u3040-\u30FF]/.test(text)) return 'ja';
+  if (/[\uAC00-\uD7AF\u1100-\u11FF]/.test(text)) return 'ko';
+  if (/[\u4E00-\u9FFF]/.test(text)) return 'zh';
+  if (/[\u0400-\u04FF]/.test(text)) return 'ru';
   return 'en';
 }
 
@@ -364,7 +411,7 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
   const [cards, setCards] = useState<SrsFlashcard[]>(loadCards);
   // server=已登录且服务端 SRS 已接管（本地为缓存）；local=访客/离线本地卡组
   const [serverMode, setServerMode] = useState<'unknown' | 'server' | 'local'>('unknown');
-  const [deckFilter, setDeckFilter] = useState<'all' | 'due' | 'library' | 'en' | 'ar'>('all');
+  const [deckFilter, setDeckFilter] = useState<'all' | 'due' | 'library' | FlashcardLang>('all');
   const [mode, setMode] = useState<'review' | 'browse'>('review');
   const [flipped, setFlipped] = useState(false);
   const [syncingLibrary, setSyncingLibrary] = useState(false);
@@ -505,11 +552,20 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
     return cards.filter((c) => {
       if (deckFilter === 'due') return c.dueAt <= now;
       if (deckFilter === 'library') return c.source === 'library' || c.source === 'server';
-      if (deckFilter === 'en') return c.lang === 'en';
-      if (deckFilter === 'ar') return c.lang === 'ar';
+      if (deckFilter !== 'all') return c.lang === deckFilter;
       return true;
     });
   }, [cards, deckFilter, now]);
+
+  const availableLangFilters = useMemo(() => {
+    const present = new Set<FlashcardLang>(['ar', 'en']);
+    for (const c of cards) {
+      if ((SUPPORTED_FLASHCARD_LANGS as readonly string[]).includes(c.lang)) {
+        present.add(c.lang);
+      }
+    }
+    return SUPPORTED_FLASHCARD_LANGS.filter((code) => present.has(code));
+  }, [cards]);
 
   const dueQueue = useMemo(() => {
     const base = filteredCards.filter((c) => c.dueAt <= Date.now());
@@ -648,8 +704,8 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
       {/* Top Studio Control Bar */}
       <div className="flex flex-col gap-4 border-b border-[var(--color-one-border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
-            <span>{isZh ? 'SM-2 科学间隔记忆引擎' : 'SM-2 Spaced Repetition'}</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--color-one-text-dim)]">
+            <span>{isZh ? 'FSRS 自适应间隔记忆引擎' : 'FSRS Spaced Repetition'}</span>
             <span aria-hidden="true">·</span>
             <span className="tabular-nums">
               {isZh ? `待复习 ${totalDue} · 已掌握 ${masteredCount} / ${cards.length}` : `${totalDue} due · ${masteredCount}/${cards.length} mastered`}
@@ -736,10 +792,11 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
               onChange={(e) => setNewLang(e.target.value as FlashcardLang)}
               className="rounded-xl border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-3 py-2 text-sm text-[color:var(--color-one-text)] outline-none"
             >
-              <option value="en">English 英语</option>
-              <option value="ar">العربية 阿拉伯语</option>
-              <option value="es">Español 西班牙语</option>
-              <option value="fr">Français 法语</option>
+              {SUPPORTED_FLASHCARD_LANGS.map((code) => (
+                <option key={code} value={code}>
+                  {FLASHCARD_LANG_LABELS[code]}
+                </option>
+              ))}
             </select>
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -784,8 +841,10 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
             { id: 'all' as const, label: isZh ? `全部 (${cards.length})` : `All (${cards.length})` },
             { id: 'due' as const, label: isZh ? `今日到期 (${totalDue})` : `Due (${totalDue})` },
             { id: 'library' as const, label: isZh ? '图书馆同步' : 'Library' },
-            { id: 'en' as const, label: 'English' },
-            { id: 'ar' as const, label: 'العربية' },
+            ...availableLangFilters.map((code) => ({
+              id: code,
+              label: FLASHCARD_LANG_SHORT[code],
+            })),
           ]).map((tab) => (
             <button
               key={tab.id}
@@ -839,8 +898,8 @@ export const SmartSrsFlashcards: React.FC<{ lang: Language }> = ({ lang }) => {
                 </h3>
                 <p className="mt-1 text-sm text-[color:var(--color-one-text-muted)]">
                   {isZh
-                    ? '艾宾浩斯间隔算法已安排好下次最佳复习时间。你也可以重刷全组或去图书馆阅读积累新词。'
-                    : 'Your next review intervals are scheduled. You can replay this deck or add more words.'}
+                    ? 'FSRS 自适应间隔算法已安排好下次最佳复习时间。你也可以重刷全组或去图书馆阅读积累新词。'
+                    : 'Your next FSRS review intervals are scheduled. You can replay this deck or add more words.'}
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">

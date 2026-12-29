@@ -19,12 +19,45 @@ main.one-reader-stage {
   top: 0;
   inset-inline: 0;
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr) 42px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: calc(var(--one-reader-safe-top) + 14px) 16px 8px;
   pointer-events: none;
   transition: opacity 220ms ease, transform 220ms ease;
+}
+.one-reader-chrome__top-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-self: end;
+}
+.one-reader-chrome__pill {
+  height: 38px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--reader-chrome-border, rgba(70, 68, 64, .13));
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--reader-chrome-ink, #1D1D1F);
+  background: var(--reader-chrome-glass, rgba(255,255,255,.72));
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  backdrop-filter: saturate(180%) blur(22px);
+  box-shadow: 0 5px 20px rgba(20, 18, 14, .09), inset 0 1px 0 rgba(255,255,255,.72);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, opacity 180ms ease;
+}
+.one-reader-chrome__pill:active { transform: scale(.95); }
+.one-reader-chrome__pill.is-active {
+  background: #9B5B2E;
+  border-color: #9B5B2E;
+  color: #FFFFFF;
 }
 .one-reader-chrome__top.is-visible { opacity: 1; transform: translateY(0); }
 .one-reader-chrome__top.is-hidden {
@@ -38,9 +71,14 @@ main.one-reader-stage {
     transparent calc(var(--one-reader-safe-top) + 14px)
   );
 }
-.one-reader-chrome__top.is-hidden .one-reader-chrome__round { opacity: 0; pointer-events: none; }
+.one-reader-chrome__top.is-hidden .one-reader-chrome__round,
+.one-reader-chrome__top.is-hidden .one-reader-chrome__pill { opacity: 0; pointer-events: none; }
 .one-reader-chrome__top.is-hidden .one-reader-chrome__subtitle { display: none; }
 .one-reader-chrome__top.is-hidden .one-reader-chrome__heading { opacity: 0; }
+.one-reader-chrome__footer.is-zen {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 /* The title is included in the WebGL page bitmap while the curl is active.
    Keep the physical close/bookmark controls floating above the turning sheet. */
 .one-reader-chrome__top.is-curling .one-reader-chrome__heading {

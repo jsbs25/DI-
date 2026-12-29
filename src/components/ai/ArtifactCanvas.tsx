@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowUp,
   Check,
   Code2,
   Columns2,
@@ -9,12 +10,14 @@ import {
   ExternalLink,
   Eye,
   FileCode2,
+  History,
   Maximize2,
   Minimize2,
   Monitor,
   RotateCcw,
   RotateCw,
   Smartphone,
+  Sparkles,
   Tablet,
   Terminal,
   Wrench,
@@ -22,6 +25,7 @@ import {
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { apiUrl } from '../../apiBase.ts';
+import { highlightCodeBody, renderLatexInlineNodes } from './richTextHelpers.tsx';
 
 export type ArtifactKind = 'html' | 'svg' | 'react' | 'mermaid' | 'code' | 'markdown';
 
@@ -34,6 +38,13 @@ export interface ArtifactItem {
   isStreaming?: boolean;
 }
 
+interface ArtifactVersionSnapshot {
+  version: number;
+  content: string;
+  savedAt: string;
+  label?: string;
+}
+
 interface ArtifactCanvasProps {
   lang: Language;
   artifacts: ArtifactItem[];
@@ -42,6 +53,8 @@ interface ArtifactCanvasProps {
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
   onClose?: () => void;
+  isStreaming?: boolean;
+  onIterateArtifact?: (instruction: string, artifact: ArtifactItem, currentCode: string) => void;
 }
 
 interface ConsoleEntry {
@@ -426,51 +439,347 @@ function markdownToStandaloneHtml(title: string, md: string): string {
 </html>`;
 }
 
+function renderArtifactInline(line: string, keyPrefix: string): React.ReactNode[] {
+  const tokens: React.ReactNode[] = [];
+  const regex =
+    /(`[^`\n]+`)|(\$(?!\s)([^$\n]+?)(?<!\s)\$|\\\((.+?)\\\))|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s\n][^*\n]*\*)|(\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\))|(https?:\/\/[^\s<>()]+(?<![.,!?;:)\]]))/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let partIdx = 0;
+
+  while ((match = regex.exec(line)) !== null) {
+    if (match.index > lastIndex) {
+      tokens.push(line.slice(lastIndex, match.index));
+    }
+    const [
+      full,
+      inlineCode,
+      mathWrap,
+      dollarMath,
+      parenMath,
+      boldText,
+      strikeText,
+      italicText,
+      mdLink,
+      linkLabel,
+      linkUrl,
+      bareUrl,
+    ] = match;
+    const k = `${keyPrefix}-${partIdx++}`;
+
+    if (inlineCode) {
+      tokens.push(
+        <code
+          key={k}
+          className="rounded border border-[var(--hairline)] bg-[#EAE8E1]/75 px-1.5 py-0.5 font-mono text-[0.86em] text-[var(--ink-primary)]"
+        >
+          {inlineCode.slice(1, -1)}
+        </code>
+      );
+    } else if (mathWrap) {
+      const expr = dollarMath || parenMath || '';
+      tokens.push(
+        <span key={k} className="mx-0.5 inline-block font-serif italic text-[1.03em] text-[var(--ink-primary)]">
+          {renderLatexInlineNodes(expr, k)}
+        </span>
+      );
+    } else if (boldText) {
+      tokens.push(
+        <strong key={k} className="font-semibold text-[var(--ink-primary)]">
+          {renderArtifactInline(boldText.slice(2, -2), `${k}-b`)}
+        </strong>
+      );
+    } else if (strikeText) {
+      tokens.push(
+        <del key={k} className="opacity-65">
+          {strikeText.slice(2, -2)}
+        </del>
+      );
+    } else if (italicText) {
+      tokens.push(
+        <em key={k} className="italic">
+          {italicText.slice(1, -1)}
+        </em>
+      );
+    } else if (mdLink && linkUrl) {
+      tokens.push(
+        <a
+          key={k}
+          href={linkUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-baseline gap-0.5 font-medium text-[#B83B2A] underline decoration-[#B83B2A]/40 underline-offset-2 hover:decoration-[#B83B2A]"
+        >
+          <span>{linkLabel}</span>
+          <ExternalLink className="inline h-3 w-3 shrink-0 translate-y-[1px] opacity-70" />
+        </a>
+      );
+    } else if (bareUrl) {
+      tokens.push(
+        <a
+          key={k}
+          href={bareUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="break-all text-[#B83B2A] underline decoration-[#B83B2A]/40 underline-offset-2 hover:decoration-[#B83B2A]"
+        >
+          {bareUrl}
+        </a>
+      );
+    } else {
+      tokens.push(full);
+    }
+    lastIndex = regex.lastIndex;
+  }
+
+  if (lastIndex < line.length) {
+    tokens.push(line.slice(lastIndex));
+  }
+  return tokens;
+}
+
+function isMdTableSep(line: string): boolean {
+  const s = line.trim();
+  return s.includes('|') && s.includes('-') && /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(s);
+}
+
+function splitMdTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
 const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) => {
-  const lines = content.replace(/\r\n/g, '\n').split('\n');
-  return (
-    <div className="space-y-2.5 p-6 text-[14.5px] leading-[1.85] text-[var(--ink-primary)]">
-      {lines.map((line, i) => {
-        const trimmed = line.trim();
-        if (!trimmed) return <div key={i} className="h-1.5" />;
-        const heading = trimmed.match(/^(#{1,4})\s+(.*)$/);
-        if (heading) {
-          const level = heading[1].length;
-          return (
-            <h3
-              key={i}
-              className={`atelier-serif-zh font-medium text-[var(--ink-primary)] ${
-                level === 1 ? 'text-xl pt-2' : level === 2 ? 'text-lg pt-1.5' : 'text-[15px] pt-1'
-              }`}
-            >
-              {heading[2]}
-            </h3>
-          );
+  const blocks = useMemo(() => {
+    const normalized = content.replace(/\r\n/g, '\n');
+    const segments: Array<{ type: 'text' | 'code'; content: string; lang?: string }> = [];
+    const fenceRe = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)(```|$)/g;
+    let cursor = 0;
+    let match: RegExpExecArray | null;
+    while ((match = fenceRe.exec(normalized)) !== null) {
+      if (match.index > cursor) {
+        segments.push({ type: 'text', content: normalized.slice(cursor, match.index) });
+      }
+      segments.push({ type: 'code', lang: match[1] || 'text', content: match[2] });
+      cursor = fenceRe.lastIndex;
+    }
+    if (cursor < normalized.length) {
+      segments.push({ type: 'text', content: normalized.slice(cursor) });
+    }
+    return segments;
+  }, [content]);
+
+  const renderTextChunk = (raw: string, chunkIdx: number) => {
+    const lines = raw.split('\n');
+    const nodes: React.ReactNode[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      // Display math block: $$...$$ or \[...\]
+      if (trimmed.startsWith('$$') || trimmed.startsWith('\\[')) {
+        const isBracket = trimmed.startsWith('\\[');
+        const endTok = isBracket ? '\\]' : '$$';
+        let expr = trimmed.slice(2);
+        if (expr.endsWith(endTok) && expr.length >= 2) {
+          expr = expr.slice(0, -2).trim();
+          i += 1;
+        } else {
+          const mathLines: string[] = [expr];
+          i += 1;
+          while (i < lines.length) {
+            const cur = lines[i].trim();
+            if (cur.endsWith(endTok)) {
+              mathLines.push(cur.slice(0, -2));
+              i += 1;
+              break;
+            }
+            mathLines.push(lines[i]);
+            i += 1;
+          }
+          expr = mathLines.join(' ').trim();
         }
-        if (/^[-*+]\s+/.test(trimmed)) {
-          return (
-            <div key={i} className="flex gap-2.5 pl-1">
-              <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-[var(--ink-stone)]" />
-              <span className="min-w-0 flex-1">{trimmed.replace(/^[-*+]\s+/, '')}</span>
-            </div>
-          );
-        }
-        if (/^>\s+/.test(trimmed)) {
-          return (
-            <blockquote
-              key={i}
-              className="border-l-2 border-[var(--accent-vermilion)]/60 bg-[#EAE8E1]/45 px-3.5 py-1.5 text-[13.5px] text-[var(--ink-stone)]"
-            >
-              {trimmed.replace(/^>\s+/, '')}
-            </blockquote>
-          );
-        }
-        return (
-          <p key={i} className="whitespace-pre-wrap break-words">
-            {line}
-          </p>
+        nodes.push(
+          <div
+            key={`m-${chunkIdx}-${i}`}
+            className="my-3 overflow-x-auto rounded-xl border border-[var(--hairline)] bg-[#F8F7F3] px-4 py-3 text-center font-serif italic text-[16px] text-[var(--ink-primary)]"
+          >
+            {renderLatexInlineNodes(expr, `am-${chunkIdx}-${i}`)}
+          </div>
         );
-      })}
+        continue;
+      }
+
+      // Horizontal rule
+      if (/^([-*_])\1{2,}$/.test(trimmed)) {
+        nodes.push(<hr key={`hr-${chunkIdx}-${i}`} className="my-4 border-[var(--hairline)]" />);
+        i += 1;
+        continue;
+      }
+
+      // GFM Table
+      if (trimmed.includes('|') && i + 1 < lines.length && isMdTableSep(lines[i + 1])) {
+        const headers = splitMdTableRow(trimmed);
+        const rows: string[][] = [];
+        i += 2;
+        while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim() !== '') {
+          rows.push(splitMdTableRow(lines[i]));
+          i += 1;
+        }
+        nodes.push(
+          <div
+            key={`tbl-${chunkIdx}-${i}`}
+            className="my-3 overflow-x-auto rounded-xl border border-[var(--hairline-strong)] bg-[#FAF9F5]"
+          >
+            <table className="w-full border-collapse text-left text-[13px] leading-relaxed">
+              <thead className="border-b border-[var(--hairline)] bg-[#F2F0E8]">
+                <tr>
+                  {headers.map((h, hIdx) => (
+                    <th key={hIdx} className="px-3.5 py-2 font-medium text-[var(--ink-primary)] whitespace-nowrap">
+                      {renderArtifactInline(h, `ath-${chunkIdx}-${i}-${hIdx}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--hairline)]">
+                {rows.map((row, rIdx) => (
+                  <tr key={rIdx} className="hover:bg-[#141413]/[0.02]">
+                    {headers.map((_, cIdx) => (
+                      <td key={cIdx} className="px-3.5 py-2 text-[var(--ink-primary)]/90 align-top">
+                        {renderArtifactInline(row[cIdx] || '', `atd-${chunkIdx}-${i}-${rIdx}-${cIdx}`)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        continue;
+      }
+
+      // Headings
+      const heading = trimmed.match(/^(#{1,4})\s+(.*)$/);
+      if (heading) {
+        const level = heading[1].length;
+        nodes.push(
+          <h3
+            key={`h-${chunkIdx}-${i}`}
+            className={`atelier-serif-zh font-semibold text-[var(--ink-primary)] ${
+              level === 1
+                ? 'border-b border-[var(--hairline)] pb-2 pt-2 text-[20px]'
+                : level === 2
+                  ? 'pt-3 text-[17px]'
+                  : 'pt-2 text-[15px]'
+            }`}
+          >
+            {renderArtifactInline(heading[2], `ah-${chunkIdx}-${i}`)}
+          </h3>
+        );
+        i += 1;
+        continue;
+      }
+
+      // Blockquote
+      if (/^>\s?/.test(trimmed)) {
+        const quoteLines: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith('>')) {
+          quoteLines.push(lines[i].trim().replace(/^>\s?/, ''));
+          i += 1;
+        }
+        nodes.push(
+          <blockquote
+            key={`bq-${chunkIdx}-${i}`}
+            className="my-2.5 border-l-2 border-[var(--accent-vermilion)]/70 bg-[#EAE8E1]/45 px-3.5 py-2 text-[13.5px] text-[var(--ink-stone)]"
+          >
+            {quoteLines.map((ql, qi) => (
+              <p key={qi} className={qi > 0 ? 'mt-1' : ''}>
+                {renderArtifactInline(ql, `abq-${chunkIdx}-${i}-${qi}`)}
+              </p>
+            ))}
+          </blockquote>
+        );
+        continue;
+      }
+
+      // Unordered list
+      if (/^[-*+•]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*[-*+•]\s+/.test(lines[i])) {
+          items.push(lines[i].trim().replace(/^[-*+•]\s+/, ''));
+          i += 1;
+        }
+        nodes.push(
+          <ul key={`ul-${chunkIdx}-${i}`} className="my-2 space-y-1.5 pl-1">
+            {items.map((it, ii) => (
+              <li key={ii} className="flex gap-2.5">
+                <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#B7926A]" />
+                <span className="min-w-0 flex-1">{renderArtifactInline(it, `aul-${chunkIdx}-${i}-${ii}`)}</span>
+              </li>
+            ))}
+          </ul>
+        );
+        continue;
+      }
+
+      // Ordered list
+      if (/^\d+[.)]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ''));
+          i += 1;
+        }
+        nodes.push(
+          <ol key={`ol-${chunkIdx}-${i}`} className="my-2 space-y-1.5 pl-0.5">
+            {items.map((it, ii) => (
+              <li key={ii} className="flex gap-2.5">
+                <span className="atelier-mono mt-[3px] shrink-0 text-[11px] text-[#B83B2A]">
+                  {String(ii + 1).padStart(2, '0')}
+                </span>
+                <span className="min-w-0 flex-1">{renderArtifactInline(it, `aol-${chunkIdx}-${i}-${ii}`)}</span>
+              </li>
+            ))}
+          </ol>
+        );
+        continue;
+      }
+
+      // Paragraph
+      nodes.push(
+        <p key={`p-${chunkIdx}-${i}`} className="whitespace-pre-wrap break-words">
+          {renderArtifactInline(line, `ap-${chunkIdx}-${i}`)}
+        </p>
+      );
+      i += 1;
+    }
+    return nodes;
+  };
+
+  return (
+    <div className="space-y-3 p-6 text-[14.5px] leading-[1.85] text-[var(--ink-primary)]">
+      {blocks.map((seg, idx) =>
+        seg.type === 'code' ? (
+          <div key={idx} className="my-3 overflow-hidden rounded-xl border border-[var(--hairline-strong)] bg-[#161615]">
+            <div className="border-b border-white/10 px-3.5 py-1.5 atelier-mono text-[10px] uppercase tracking-[0.12em] text-[#9B988F]">
+              {seg.lang || 'code'}
+            </div>
+            <pre className="overflow-x-auto p-3.5 font-mono text-[12px] leading-[1.65] text-[#ECEAE3]">
+              <code>{highlightCodeBody(seg.content, seg.lang || '')}</code>
+            </pre>
+          </div>
+        ) : (
+          <React.Fragment key={idx}>{renderTextChunk(seg.content, idx)}</React.Fragment>
+        )
+      )}
     </div>
   );
 };
@@ -483,11 +792,14 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   isFullscreen = false,
   onToggleFullscreen,
   onClose,
+  isStreaming: externalStreaming = false,
+  onIterateArtifact,
 }) => {
   const isZh = lang === 'zh';
   const active = artifacts.find((a) => a.id === activeId) || artifacts[0] || null;
   const canVisualPreview = canPreviewArtifact(active);
   const isFrameArtifact = Boolean(active && canVisualPreview && active.kind !== 'markdown');
+  const activeIsStreaming = Boolean(active?.isStreaming || externalStreaming);
 
   const [tab, setTab] = useState<'preview' | 'split' | 'code'>(canVisualPreview ? 'preview' : 'code');
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
@@ -499,14 +811,69 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   const [consoleOpen, setConsoleOpen] = useState(false);
   const [healing, setHealing] = useState(false);
   const [healDiagnosis, setHealDiagnosis] = useState<string | null>(null);
+  const [versionHistory, setVersionHistory] = useState<Record<string, ArtifactVersionSnapshot[]>>({});
+  const [selectedVersion, setSelectedVersion] = useState<number | null>(null);
+  const [iterateInput, setIterateInput] = useState('');
 
-  // Sync draftCode and default tab whenever active artifact changes or streams new code
+  const prevArtifactIdRef = useRef<string | null>(null);
+  const wasStreamingRef = useRef<boolean>(false);
+  const lastLiveSyncAtRef = useRef<number>(0);
+
+  // Sync draftCode immediately, but THROTTLE/DEBOUNCE iframe liveCode (~850ms) during streaming
+  // to completely eliminate CDN/iframe reload thrashing on every token!
   useEffect(() => {
     if (!active) return;
+    const isNewArtifact = prevArtifactIdRef.current !== active.id;
+    const justSettled = wasStreamingRef.current && !activeIsStreaming;
+    prevArtifactIdRef.current = active.id;
+    wasStreamingRef.current = activeIsStreaming;
+
     setDraftCode(active.content);
-    setLiveCode(active.content);
-    setConsoleLogs([]);
-  }, [active?.id, active?.content]);
+
+    if (isNewArtifact) {
+      setLiveCode(active.content);
+      setConsoleLogs([]);
+      setSelectedVersion(null);
+      lastLiveSyncAtRef.current = Date.now();
+      return;
+    }
+
+    if (!activeIsStreaming || justSettled) {
+      setLiveCode(active.content);
+      lastLiveSyncAtRef.current = Date.now();
+      return;
+    }
+
+    // While actively streaming: throttle/debounce iframe srcDoc updates to ~850ms
+    const elapsed = Date.now() - lastLiveSyncAtRef.current;
+    const delay = elapsed >= 850 ? 120 : 850 - elapsed;
+    const timer = window.setTimeout(() => {
+      setLiveCode(active.content);
+      lastLiveSyncAtRef.current = Date.now();
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [active?.id, active?.content, activeIsStreaming]);
+
+  // Record version snapshots automatically whenever settled artifact content changes
+  useEffect(() => {
+    if (!active || activeIsStreaming || !active.content.trim()) return;
+    setVersionHistory((prev) => {
+      const list = prev[active.id] || [];
+      if (list.length > 0 && list[list.length - 1].content === active.content) {
+        return prev;
+      }
+      const nextVer = list.length + 1;
+      const snap: ArtifactVersionSnapshot = {
+        version: nextVer,
+        content: active.content,
+        savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      return {
+        ...prev,
+        [active.id]: [...list, snap].slice(-12),
+      };
+    });
+  }, [active?.id, active?.content, activeIsStreaming]);
 
   // Fix stale tab bug: auto-switch to preview when selecting a previewable artifact
   useEffect(() => {
@@ -514,15 +881,15 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
     setTab(canPreviewArtifact(active) ? 'preview' : 'code');
   }, [active?.id, active?.kind, active?.language]);
 
-  // Debounced hot-preview when user edits source code directly inside ArtifactCanvas
+  // Debounced hot-preview when user edits source code directly inside ArtifactCanvas (only when not streaming)
   useEffect(() => {
-    if (!active || draftCode === liveCode) return;
+    if (!active || activeIsStreaming || draftCode === liveCode) return;
     const timer = window.setTimeout(() => {
       setLiveCode(draftCode);
       setConsoleLogs([]);
-    }, 280);
+    }, 350);
     return () => window.clearTimeout(timer);
-  }, [draftCode, liveCode, active]);
+  }, [draftCode, liveCode, active, activeIsStreaming]);
 
   // Listen to runtime console/error postMessages from preview iframe
   useEffect(() => {
@@ -596,10 +963,28 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
       });
       const data = await res.json();
       if (res.ok && data?.ok && typeof data.fixedCode === 'string') {
-        setDraftCode(data.fixedCode);
-        setLiveCode(data.fixedCode);
+        const fixed = data.fixedCode;
+        setDraftCode(fixed);
+        setLiveCode(fixed);
         setConsoleLogs([]);
         setReloadTick((n) => n + 1);
+        setVersionHistory((prev) => {
+          const list = prev[active.id] || [];
+          const nextVer = list.length + 1;
+          return {
+            ...prev,
+            [active.id]: [
+              ...list,
+              {
+                version: nextVer,
+                content: fixed,
+                savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                label: isZh ? '自愈' : 'Healed',
+              },
+            ].slice(-12),
+          };
+        });
+        setSelectedVersion(null);
         setHealDiagnosis(
           `${data.healerZh ? `[${data.healerZh}] ` : ''}${String(data.diagnosis || (isZh ? '已自动热修复。' : 'Patched.'))}`,
         );
@@ -864,6 +1249,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             <button
               type="button"
               onClick={() => {
+                setLiveCode(draftCode);
                 setConsoleLogs([]);
                 setReloadTick((n) => n + 1);
               }}
@@ -939,23 +1325,100 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
         </div>
       </div>
 
-      {/* Multi-Artifact Tab Strip */}
-      {artifacts.length > 1 && (
-        <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--hairline)] bg-[var(--bg-paper)] px-3 py-1.5">
-          {artifacts.map((art) => (
-            <button
-              key={art.id}
-              type="button"
-              onClick={() => onSelectArtifact(art.id)}
-              className={`shrink-0 px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
-                art.id === active.id
-                  ? 'border-b border-[var(--ink-primary)] font-medium text-[var(--ink-primary)]'
-                  : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              {art.title}
-            </button>
-          ))}
+      {/* Multi-Artifact Tab Strip + Version History Switcher */}
+      {(artifacts.length > 1 || (versionHistory[active.id]?.length || 0) > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-paper)] px-3 py-1.5">
+          <div className="flex min-w-0 items-center gap-1 overflow-x-auto">
+            {artifacts.length > 1 &&
+              artifacts.map((art) => (
+                <button
+                  key={art.id}
+                  type="button"
+                  onClick={() => onSelectArtifact(art.id)}
+                  className={`shrink-0 px-2.5 py-1 text-[11px] transition-colors cursor-pointer ${
+                    art.id === active.id
+                      ? 'border-b border-[var(--ink-primary)] font-medium text-[var(--ink-primary)]'
+                      : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {art.title}
+                </button>
+              ))}
+          </div>
+
+          {(() => {
+            const versions = versionHistory[active.id] || [];
+            if (versions.length === 0) return null;
+            const currentVer = selectedVersion ?? versions[versions.length - 1].version;
+            return (
+              <div className="flex shrink-0 items-center gap-1 text-[10.5px]">
+                <History className="h-3 w-3 text-[var(--ink-archive)]" />
+                {versions.map((snap) => {
+                  const isCurrent = snap.version === currentVer;
+                  return (
+                    <button
+                      key={snap.version}
+                      type="button"
+                      onClick={() => {
+                        setSelectedVersion(snap.version);
+                        setDraftCode(snap.content);
+                        setLiveCode(snap.content);
+                        setConsoleLogs([]);
+                        setReloadTick((n) => n + 1);
+                      }}
+                      title={`${isZh ? '版本' : 'Version'} v${snap.version} · ${snap.savedAt}${snap.label ? ` (${snap.label})` : ''}`}
+                      className={`atelier-mono rounded px-1.5 py-0.5 transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)] font-medium'
+                          : 'border border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]'
+                      }`}
+                    >
+                      v{snap.version}
+                    </button>
+                  );
+                })}
+                {isModified && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextVer = versions.length + 1;
+                      setVersionHistory((prev) => ({
+                        ...prev,
+                        [active.id]: [
+                          ...(prev[active.id] || []),
+                          {
+                            version: nextVer,
+                            content: draftCode,
+                            savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                            label: isZh ? '手动快照' : 'Snapshot',
+                          },
+                        ].slice(-12),
+                      }));
+                      setSelectedVersion(nextVer);
+                    }}
+                    className="ml-0.5 rounded border border-[var(--hairline-strong)] px-1.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:bg-[#EAE8E1] cursor-pointer"
+                    title={isZh ? '保存当前修改为新版本' : 'Save current edit as new version'}
+                  >
+                    + v{versions.length + 1}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* Streaming Throttle Indicator */}
+      {activeIsStreaming && isFrameArtifact && (
+        <div className="flex items-center justify-between border-b border-[var(--hairline)] bg-[#F8F7F3] px-3.5 py-1 text-[10.5px] text-[var(--ink-stone)]">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="atelier-vermilion-dot is-active" />
+            <span>
+              {isZh
+                ? '正在流式生成代码 · 预览已启用平滑防抖刷新'
+                : 'Streaming code · Smooth throttled live preview active'}
+            </span>
+          </span>
         </div>
       )}
 
@@ -1034,6 +1497,42 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Ask AI to Iterate Bar */}
+      {onIterateArtifact && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = iterateInput.trim();
+            if (!q || activeIsStreaming) return;
+            setIterateInput('');
+            onIterateArtifact(q, active, draftCode);
+          }}
+          className="flex shrink-0 items-center gap-2 border-t border-[var(--hairline-strong)] bg-[#F8F7F3] px-3 py-2"
+        >
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#B83B2A]" />
+          <input
+            type="text"
+            value={iterateInput}
+            onChange={(e) => setIterateInput(e.target.value)}
+            disabled={activeIsStreaming}
+            placeholder={
+              isZh
+                ? '让 AI 继续优化此作品…（如：增加交互、优化配色或修复细节）'
+                : 'Ask AI to iterate on this artifact…'
+            }
+            className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={!iterateInput.trim() || activeIsStreaming}
+            aria-label={isZh ? '发送优化指令' : 'Send iteration instruction'}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#141413] text-[#F4F3EE] transition hover:bg-[#2B2A27] disabled:opacity-25 cursor-pointer"
+          >
+            <ArrowUp className="h-3.5 w-3.5" />
+          </button>
+        </form>
       )}
     </div>
   );

@@ -5,7 +5,8 @@
 //   间隔拉长到掌握门槛后自动标已解决。全部数据走服务端，不直连 localStorage。
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, CalendarCheck, CheckCircle2, Layers, Loader2, NotebookPen } from 'lucide-react';
+import { ArrowRight, CalendarCheck, CheckCircle2, Layers, Loader2, NotebookPen, Volume2 } from 'lucide-react';
+import { speakExpressively } from '../../../utils/expressiveSpeech.ts';
 import type { Language } from '../../../types/index.ts';
 import {
   ARABIC_FONT_STYLE,
@@ -59,6 +60,20 @@ export const TodayReviewQueue: React.FC<TodayReviewQueueProps> = ({ lang, target
   useEffect(() => {
     void load();
   }, [load]);
+
+  const speakText = useCallback(
+    (text: string, langCode?: string) => {
+      if (!text.trim()) return;
+      void speakExpressively({
+        text,
+        lang: langCode || targetLang || 'ar',
+        module: 'language',
+        emotion: 'warm_tutor',
+        rate: 0.92,
+      });
+    },
+    [targetLang],
+  );
 
   const gradeError = useCallback(
     async (item: ErrorReviewItem, grade: Grade) => {
@@ -152,17 +167,28 @@ export const TodayReviewQueue: React.FC<TodayReviewQueueProps> = ({ lang, target
               const rtl = isRtlText(card.word);
               return (
                 <li key={card.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div className="min-w-0">
-                    <p
-                      dir={rtl ? 'rtl' : 'ltr'}
-                      style={rtl ? ARABIC_FONT_STYLE : undefined}
-                      className="truncate text-sm font-medium text-[color:var(--color-one-text)]"
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => speakText(card.word, card.targetLang || targetLang)}
+                      aria-label={zh ? `朗读 ${card.word}` : `Listen to ${card.word}`}
+                      title={zh ? '朗读发音' : 'Listen'}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--color-one-border)] text-[color:var(--color-one-text-muted)] transition hover:border-[var(--i2-brand)] hover:text-[var(--i2-brand)] cursor-pointer"
                     >
-                      {card.word}
-                    </p>
-                    <p className="truncate text-xs text-[color:var(--color-one-text-muted)]">
-                      {card.definition || (zh ? '（释义待补）' : '(definition pending)')}
-                    </p>
+                      <Volume2 className="h-3.5 w-3.5" />
+                    </button>
+                    <div className="min-w-0">
+                      <p
+                        dir={rtl ? 'rtl' : 'ltr'}
+                        style={rtl ? ARABIC_FONT_STYLE : undefined}
+                        className="truncate text-sm font-medium text-[color:var(--color-one-text)]"
+                      >
+                        {card.word}
+                      </p>
+                      <p className="truncate text-xs text-[color:var(--color-one-text-muted)]">
+                        {card.definition || (zh ? '（释义待补）' : '(definition pending)')}
+                      </p>
+                    </div>
                   </div>
                   {card.preview?.good && (
                     <span className="shrink-0 text-xs tabular-nums text-[color:var(--color-one-text-dim)]">
@@ -201,11 +227,22 @@ export const TodayReviewQueue: React.FC<TodayReviewQueueProps> = ({ lang, target
             const busy = busyId === item.id;
             return (
               <article key={item.id} className="i2-card p-5">
-                <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
-                  <CalendarCheck className="h-3.5 w-3.5" />
-                  {item.category || (zh ? '错题' : 'Mistake')}
-                  {item.skill ? ` · ${item.skill}` : ''}
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 text-xs text-[color:var(--color-one-text-dim)]">
+                    <CalendarCheck className="h-3.5 w-3.5" />
+                    {item.category || (zh ? '错题' : 'Mistake')}
+                    {item.skill ? ` · ${item.skill}` : ''}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => speakText(item.corrected, item.lang || targetLang)}
+                    aria-label={zh ? '朗读正确表达' : 'Listen to corrected sentence'}
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--color-one-border)] px-2.5 text-[11px] font-medium text-[color:var(--color-one-text-muted)] transition hover:border-[var(--i2-brand)] hover:text-[var(--i2-brand)] cursor-pointer"
+                  >
+                    <Volume2 className="h-3 w-3" />
+                    <span>{zh ? '朗读正确句' : 'Listen'}</span>
+                  </button>
+                </div>
                 <p
                   dir={rtlOriginal ? 'rtl' : 'ltr'}
                   style={rtlOriginal ? ARABIC_FONT_STYLE : undefined}

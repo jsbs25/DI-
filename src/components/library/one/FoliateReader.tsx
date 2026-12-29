@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Highlighter,
   Languages,
+  Layers,
   ListTree,
   Loader2,
   Minus,
@@ -39,7 +40,9 @@ interface EpubSearchHit {
   sectionLabel?: string;
 }
 import { InstantWordCard } from './InstantWordCard.tsx';
-import { AiReadingAssistant } from './AiReadingAssistant.tsx';
+import { AiReadingAssistant, buildLanguageCenterVocabPayload } from './AiReadingAssistant.tsx';
+import { oneCoreBus } from '../../../core/unifiedCore.ts';
+import { oneToast } from '../../ui/interactions.tsx';
 import {
   APPLE_READER_THEME_LIST,
   APPLE_READER_THEMES,
@@ -185,6 +188,13 @@ function buildReaderCss(prefs: ReaderPreferences, rtlBook: boolean): string {
 
 const CFI_STORAGE_PREFIX = 'one_foliate_cfi_';
 
+const FOLIATE_HIGHLIGHT_COLORS: Record<'yellow' | 'green' | 'blue' | 'pink', { hex: string; dot: string }> = {
+  yellow: { hex: '#EAC66C', dot: '#D4A53B' },
+  green: { hex: '#82BA90', dot: '#5B9A6D' },
+  blue: { hex: '#80AEDB', dot: '#5B8EC2' },
+  pink: { hex: '#E098A6', dot: '#C96D80' },
+};
+
 /**
  * 整页版式（2026-12-01 统一阅读器定版）：文字铺满整页，不挤中间一条。
  * foliate paginator 默认 max-inline-size 720px 会在宽屏把文字收成窄栏，
@@ -220,7 +230,12 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 }) => {
   const rtl = isBookRtl(book);
   const uiRtl = locale === 'ar';
+  const annotationOwnerId = book.ownerId || 'shared';
   const readerRootRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const overlayerClassRef = useRef<any>(null);
+  const annotationsRef = useRef<BookAnnotation[]>([]);
+  const selectedRangeCfiRef = useRef<string>('');
   const readerChromeSnapshotRef = useRef<ReaderChromeSnapshot>({
     title: book.title,
     caption: '',
@@ -245,7 +260,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   const [chromeVisible, setChromeVisible] = useState(false);
   const [currentCfi, setCurrentCfi] = useState<string>('');
   const [currentChapterLabel, setCurrentChapterLabel] = useState<string>('');
-  const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => loadLocalAnnotations(book.id));
+  const [annotations, setAnnotations] = useState<BookAnnotation[]>(() => loadLocalAnnotations(book.id, annotationOwnerId));
   const [selectedPassage, setSelectedPassage] = useState<string | null>(null);
   const [noteComposerOpen, setNoteComposerOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState('');
@@ -260,14 +275,18 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
   }, []);
 
   useEffect(() => {
-    setAnnotations(loadLocalAnnotations(book.id));
+    annotationsRef.current = annotations;
+  }, [annotations]);
+
+  useEffect(() => {
+    setAnnotations(loadLocalAnnotations(book.id, annotationOwnerId));
     if (book.id.startsWith('local_')) return;
     let cancelled = false;
     fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (cancelled || !Array.isArray(data?.annotations)) return;
-        const local = loadLocalAnnotations(book.id);
+        const local = loadLocalAnnotations(book.id, annotationOwnerId);
         const merged = new Map<string, BookAnnotation>();
         for (const a of data.annotations) merged.set(a.id, a);
         for (const a of local) merged.set(a.id, a);
@@ -277,7 +296,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [book.id]);
+  }, [annotationOwnerId, book.id]);
   const [flow, setFlow] = useState<'paginated' | 'scrolled'>(
     prefsRef.current.layoutMode === 'scroll' ? 'scrolled' : 'paginated',
   );
@@ -380,6 +399,10 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         if (cancelled || !mountRef.current) return;
 
         await import('../../../vendor/foliate-js/view.js');
+        try {
+          const ovMod = await import('../../../vendor/foliate-js/overlayer.js');
+          overlayerClassRef.current = ovMod?.Overlayer || null;
+        } catch {}
         if (cancelled || !mountRef.current) return;
 
         view = document.createElement('foliate-view');
@@ -388,6 +411,16 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         view.style.display = 'block';
         mountRef.current.replaceChildren(view);
         viewRef.current = view;
+
+        view.addEventListener('draw-annotation', (e: any) => {
+          const { draw, annotation } = e?.detail || {};
+          const OverlayerCtor = overlayerClassRef.current;
+          if (typeof draw === 'function' && OverlayerCtor?.highlight) {
+            const colorKey = (annotation?.color || 'yellow') as keyof typeof FOLIATE_HIGHLIGHT_COLORS;
+            const colorHex = FOLIATE_HIGHLIGHT_COLORS[colorKey]?.hex || FOLIATE_HIGHLIGHT_COLORS.yellow.hex;
+            draw(OverlayerCtor.highlight, { color: colorHex });
+          }
+        });
 
         view.addEventListener('relocate', (e: any) => {
           const detail = e?.detail || {};
@@ -411,6 +444,22 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
         view.addEventListener('load', (e: any) => {
           const doc: Document | undefined = e?.detail?.doc;
+          const sectionIndex: number | undefined = typeof e?.detail?.index === 'number' ? e.detail.index : undefined;
+          // Re-draw saved highlights whenever a section loads
+          for (const ann of annotationsRef.current) {
+            if (ann.kind === 'bookmark') continue;
+            const cfi =
+              ann.readerLocation?.type === 'epub-cfi'
+                ? ann.readerLocation.cfi
+                : ann.chapterId?.startsWith('epubcfi')
+                  ? ann.chapterId
+                  : '';
+            if (cfi) {
+              try {
+                void view.addAnnotation?.({ value: cfi, color: ann.color || 'yellow' });
+              } catch {}
+            }
+          }
           if (!doc || (doc as any).__oneFoliateBound) return;
           (doc as any).__oneFoliateBound = true;
           doc.addEventListener('click', (ev: MouseEvent) => {
@@ -446,6 +495,14 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
               const sel = doc.getSelection?.();
               const text = sel && !sel.isCollapsed ? sel.toString().trim() : '';
               if (!text) return;
+              // Capture exact CFI for this selection range if foliate supports getCFI
+              let rangeCfi = '';
+              try {
+                if (sel && sel.rangeCount > 0 && typeof sectionIndex === 'number' && typeof view.getCFI === 'function') {
+                  rangeCfi = String(view.getCFI(sectionIndex, sel.getRangeAt(0)) || '');
+                }
+              } catch {}
+              selectedRangeCfiRef.current = rangeCfi;
               const isShortWord = text.length <= 36 && text.split(/\s+/).length <= 3 && !/[。！？.!?]/.test(text);
               if (isShortWord) {
                 setSelectedPassage(null);
@@ -556,13 +613,54 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
     [palette.paper, palette.surface, rtl, triggerFlip],
   );
 
+  // Sync visual highlights into foliate overlayer whenever annotations change or book finishes loading
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view?.addAnnotation || loading) return;
+    for (const ann of annotations) {
+      if (ann.kind === 'bookmark') continue;
+      const cfi =
+        ann.readerLocation?.type === 'epub-cfi'
+          ? ann.readerLocation.cfi
+          : ann.chapterId?.startsWith('epubcfi')
+            ? ann.chapterId
+            : '';
+      if (!cfi) continue;
+      try {
+        void view.addAnnotation({ value: cfi, color: ann.color || 'yellow' });
+      } catch {}
+    }
+  }, [annotations, loading]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setDrawerTab('search');
+        setShowToc(true);
+        setShowSettings(false);
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }, 30);
+        return;
+      }
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        if (e.key === 'Escape') (e.target as HTMLElement).blur();
+        return;
+      }
       if (e.key === 'Escape') {
         setShowToc(false);
         setShowSettings(false);
         setChromeVisible(false);
         setTappedWord(null);
+        setSelectedPassage(null);
+        setNoteComposerOpen(false);
       } else if (e.key === 'ArrowLeft') {
         turnWithFlip(rtl ? 'next' : 'prev');
       } else if (e.key === 'ArrowRight') {
@@ -609,17 +707,18 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
       const quoteContext = payload.selectedText
         ? createReaderQuoteContext(extractVisiblePageText(), payload.selectedText)
         : null;
+      const effectiveCfi = payload.chapterId || selectedRangeCfiRef.current || currentCfi || '';
       const body = {
-        chapterId: payload.chapterId || currentCfi || '',
+        chapterId: effectiveCfi,
         selectedText: payload.selectedText || '',
         note: payload.note || '',
         aiExplanation: payload.aiExplanation || '',
         kind: payload.kind,
         color: payload.color || (payload.kind === 'highlight' ? 'yellow' : undefined),
         pageIndex: Math.max(1, progressPct),
-        readerLocation: currentCfi ? {
+        readerLocation: effectiveCfi && effectiveCfi.startsWith('epubcfi') ? {
           type: 'epub-cfi' as const,
-          cfi: currentCfi,
+          cfi: effectiveCfi,
           progression: progressPct / 100,
         } : undefined,
         quoteContext: quoteContext || undefined,
@@ -642,11 +741,16 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           if (res.ok && data?.annotation) saved = data.annotation;
         }
       } catch {}
-      const updated = saveLocalAnnotation(book.id, saved);
+      const updated = saveLocalAnnotation(book.id, saved, annotationOwnerId);
       setAnnotations((prev) => [saved, ...prev.filter((a) => a.id !== saved.id)]);
+      if (payload.kind !== 'bookmark' && effectiveCfi.startsWith('epubcfi')) {
+        try {
+          void viewRef.current?.addAnnotation?.({ value: effectiveCfi, color: saved.color || 'yellow' });
+        } catch {}
+      }
       return updated;
     },
-    [book.id, currentCfi, progressPct],
+    [annotationOwnerId, book.id, currentCfi, progressPct],
   );
 
   const persistNote = useCallback(
@@ -663,7 +767,23 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
 
   const deleteAnnotationById = useCallback(
     (annId: string) => {
-      deleteLocalAnnotation(book.id, annId);
+      const target = annotationsRef.current.find((a) => a.id === annId);
+      const targetCfi =
+        target?.readerLocation?.type === 'epub-cfi'
+          ? target.readerLocation.cfi
+          : target?.chapterId?.startsWith('epubcfi')
+            ? target.chapterId
+            : '';
+      if (targetCfi) {
+        try {
+          if (typeof viewRef.current?.deleteAnnotation === 'function') {
+            void viewRef.current.deleteAnnotation({ value: targetCfi });
+          } else {
+            void viewRef.current?.addAnnotation?.({ value: targetCfi }, true);
+          }
+        } catch {}
+      }
+      deleteLocalAnnotation(book.id, annId, annotationOwnerId);
       setAnnotations((prev) => prev.filter((a) => a.id !== annId));
       if (!book.id.startsWith('local_')) {
         fetch(`/api/library/books/${encodeURIComponent(book.id)}/annotations/${encodeURIComponent(annId)}`, {
@@ -672,7 +792,40 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
         }).catch(() => {});
       }
     },
-    [book.id],
+    [annotationOwnerId, book.id],
+  );
+
+  const createFlashcardFromPassage = useCallback(
+    (text: string) => {
+      const cleaned = text.replace(/\s+/g, ' ').trim().slice(0, 140);
+      if (!cleaned) return;
+      oneCoreBus.emit('one:vocab:captured', {
+        word: cleaned,
+        sourceModule: 'library',
+        sourceId: book.id,
+      });
+      const msg = isEn
+        ? `Flashcard created: ${cleaned.slice(0, 28)}`
+        : isAr
+          ? `تمت إضافة بطاقة: ${cleaned.slice(0, 28)}`
+          : `已制卡加入待复习：${cleaned.slice(0, 22)}`;
+      oneToast(msg);
+      showToast(msg);
+      const payload = buildLanguageCenterVocabPayload({
+        word: cleaned,
+        bookTitle: book.title,
+        bookLanguage: /[\u0600-\u06FF]/.test(cleaned) ? 'ar' : book.language,
+        context: text.trim().slice(0, 360),
+        definition: cleaned,
+      });
+      void fetch('/api/language-intel/vocabulary/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    },
+    [book.id, book.language, book.title, isAr, isEn, showToast],
   );
 
   const activeBookmark = useMemo(
@@ -1029,6 +1182,7 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
                     className="flex items-center gap-1.5"
                   >
                     <input
+                      ref={searchInputRef}
                       type="search"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
@@ -1271,6 +1425,124 @@ export const FoliateReader: React.FC<FoliateReaderProps> = ({
           )}
         </div>
       </div>
+
+      {/* Passage Selection Floating Toolbar (4 Highlight Colors, Note, Ask AI, Make Flashcard) */}
+      {selectedPassage && !tappedWord && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed bottom-[calc(var(--one-reader-safe-bottom)_+_4.5rem)] left-1/2 -translate-x-1/2 z-[155] flex flex-col items-center gap-2 max-w-[94vw]"
+        >
+          {noteComposerOpen && (
+            <div
+              className="w-[min(360px,92vw)] rounded-xl border p-3 space-y-2 shadow-lg"
+              style={{ backgroundColor: palette.surface, borderColor: palette.border, color: palette.ink }}
+            >
+              <p className="text-[11.5px] italic opacity-70 line-clamp-2">“{selectedPassage}”</p>
+              <textarea
+                autoFocus
+                rows={2}
+                value={noteDraft}
+                onChange={(e) => setNoteDraft(e.target.value)}
+                placeholder={isEn ? 'Write a note…' : isAr ? 'اكتب ملاحظة…' : '写下你的批注…'}
+                className="w-full rounded-lg p-2 text-[12.5px] bg-black/[0.05] dark:bg-white/[0.08] outline-none resize-none"
+              />
+              <div className="flex justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setNoteComposerOpen(false)}
+                  className="px-2.5 py-1 rounded-lg text-[12px] opacity-70"
+                >
+                  {isEn ? 'Cancel' : isAr ? 'إلغاء' : '取消'}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await saveAnnotationRecord({
+                      kind: 'note',
+                      selectedText: selectedPassage,
+                      note: noteDraft.trim(),
+                      color: 'yellow',
+                    });
+                    setNoteDraft('');
+                    setNoteComposerOpen(false);
+                    setSelectedPassage(null);
+                    showToast(isEn ? 'Note saved' : isAr ? 'تم حفظ الملاحظة' : '批注已保存');
+                  }}
+                  className="px-3 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white cursor-pointer"
+                >
+                  {isEn ? 'Save' : isAr ? 'حفظ' : '保存'}
+                </button>
+              </div>
+            </div>
+          )}
+          <div className="flex items-center flex-wrap justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#1E1D1B] text-[#FAF8F4] shadow-lg">
+            {(['yellow', 'green', 'blue', 'pink'] as const).map((color) => (
+              <button
+                key={color}
+                type="button"
+                aria-label={`Highlight ${color}`}
+                onClick={async () => {
+                  await saveAnnotationRecord({
+                    kind: 'highlight',
+                    selectedText: selectedPassage,
+                    color,
+                  });
+                  setSelectedPassage(null);
+                  showToast(isEn ? 'Highlighted' : isAr ? 'تم التظليل' : '已划线收藏');
+                }}
+                className="w-6 h-6 rounded-full flex items-center justify-center hover:scale-110 transition-transform cursor-pointer"
+              >
+                <span className="w-4 h-4 rounded-full" style={{ backgroundColor: FOLIATE_HIGHLIGHT_COLORS[color].dot }} />
+              </button>
+            ))}
+            <div className="w-px h-4 bg-white/20 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => setNoteComposerOpen((v) => !v)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-white/10 cursor-pointer"
+            >
+              <StickyNote className="w-3.5 h-3.5" />
+              {isEn ? 'Note' : isAr ? 'ملاحظة' : '批注'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                createFlashcardFromPassage(selectedPassage);
+                setSelectedPassage(null);
+              }}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[12px] hover:bg-white/10 cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-[#E5B883]" />
+              {isEn ? 'Flashcard' : isAr ? 'بطاقة' : '制卡'}
+            </button>
+            <button
+              type="button"
+              onClick={() => openAiWithText('explain', selectedPassage)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[12px] font-medium bg-[#9B5B2E] text-white hover:bg-[#864D26] cursor-pointer"
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              {isEn ? 'Ask AI' : isAr ? 'اسأل AI' : '问 AI'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedPassage(null);
+                setNoteComposerOpen(false);
+              }}
+              aria-label="Close"
+              className="p-1 opacity-65 hover:opacity-100 cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="fixed top-[calc(var(--one-reader-safe-top)_+_4.25rem)] left-1/2 -translate-x-1/2 z-[170] px-3.5 py-1.5 rounded-full text-[12px] font-medium bg-[#1E1D1B]/90 text-[#FAF8F4] pointer-events-none">
+          {toastMsg}
+        </div>
+      )}
 
       {tappedWord && (
         <InstantWordCard

@@ -584,12 +584,42 @@ async function handleProbeAndOutline(id: string, payload: { docId: string }) {
   });
 }
 
+const WORKER_ARABIC_DIACRITIC_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/g;
+const WORKER_ARABIC_DIACRITIC_CHAR_RE = /[\u064B-\u065F\u0670\u06D6-\u06ED]/;
+
+function findWorkerDiacriticInsensitiveMatch(text: string, rawQuery: string): { start: number; end: number } | null {
+  const q = rawQuery.trim();
+  const normQ = q.replace(WORKER_ARABIC_DIACRITIC_RE, '').toLowerCase();
+  if (!normQ) return null;
+  if (!/[\u0600-\u06FF]/.test(q) && !WORKER_ARABIC_DIACRITIC_CHAR_RE.test(text)) {
+    const idx = text.toLowerCase().indexOf(normQ);
+    return idx >= 0 ? { start: idx, end: idx + normQ.length } : null;
+  }
+  const strippedChars: string[] = [];
+  const origIndices: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (!WORKER_ARABIC_DIACRITIC_CHAR_RE.test(ch)) {
+      strippedChars.push(ch.toLowerCase());
+      origIndices.push(i);
+    }
+  }
+  const sIdx = strippedChars.join('').indexOf(normQ);
+  if (sIdx < 0) return null;
+  const origStart = origIndices[sIdx];
+  let origEnd = origIndices[sIdx + normQ.length - 1] + 1;
+  while (origEnd < text.length && WORKER_ARABIC_DIACRITIC_CHAR_RE.test(text[origEnd])) {
+    origEnd += 1;
+  }
+  return { start: origStart, end: origEnd };
+}
+
 async function handleSearchDoc(id: string, payload: { docId: string; query: string; maxPages?: number }) {
   const entry = openDocs.get(payload.docId);
   if (!entry) throw new Error('PDF document not open in worker');
   const { doc, textCache } = entry;
 
-  const q = payload.query.trim().toLowerCase();
+  const q = payload.query.trim();
   const hits: WorkerPdfSearchHit[] = [];
   if (!q) {
     self.postMessage({ type: 'result', id, result: { hits } });
@@ -612,10 +642,10 @@ async function handleSearchDoc(id: string, payload: { docId: string; query: stri
         txt = '';
       }
     }
-    const idx = txt.toLowerCase().indexOf(q);
-    if (idx >= 0) {
-      const start = Math.max(0, idx - 32);
-      const end = Math.min(txt.length, idx + q.length + 52);
+    const match = findWorkerDiacriticInsensitiveMatch(txt, q);
+    if (match) {
+      const start = Math.max(0, match.start - 32);
+      const end = Math.min(txt.length, match.end + 52);
       hits.push({
         pageNumber: p,
         snippet: `${start > 0 ? '…' : ''}${txt.slice(start, end)}${end < txt.length ? '…' : ''}`,
