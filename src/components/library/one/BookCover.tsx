@@ -1,25 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, CloudDownload, Heart, Loader2, MoreHorizontal } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import { formatBookFormat, isBookRtl } from './libraryTypes.ts';
 import { normalizeLibraryAuthor } from './authorMetadata.ts';
 
 /**
- * Quiet editorial cloth/paper palettes for typographic fallback covers.
- * Restrained museum tones—no neon, no gaudy gradients.
+ * Museum rare-book cloth & leather bindings for typographic covers.
+ * Warm archival earth & obsidian tones with antique champagne-gold foil (#C9A46B).
+ * Zero blue, zero neon, zero gaudy gradients.
  */
 export const CLOTH_PALETTES = [
-  { bg: '#2C343A', accent: '#C6A87C', ink: '#F5F1E8' }, // Slate Linen
-  { bg: '#3C2F2B', accent: '#D1B38A', ink: '#F7F3EA' }, // Espresso Buckram
-  { bg: '#263830', accent: '#C5B083', ink: '#F3F0E6' }, // Botanical Pine
-  { bg: '#47332C', accent: '#DFC5A0', ink: '#FAF6EE' }, // Terracotta Umber
-  { bg: '#2D3140', accent: '#C4B79C', ink: '#F2EFE8' }, // Archival Navy
-  { bg: '#4A4338', accent: '#D8C7A6', ink: '#F8F5ED' }, // Warm Walnut
-  { bg: '#333C35', accent: '#C7B89A', ink: '#F4F1E9' }, // Sage Folio
-  { bg: '#175C46', accent: '#C9A96A', ink: '#EAF4EE' }, // Malachite
-  { bg: '#1B3560', accent: '#C9A96A', ink: '#EDF1F6' }, // Porcelain Blue
-  { bg: '#5C2418', accent: '#E8B87A', ink: '#F6ECE2' }, // Cinnabar Umber
-  { bg: '#472E36', accent: '#E3B7C2', ink: '#FAF2F3' }, // Sakura Dusk
+  { bg: '#2B211C', accent: '#C9A46B', ink: '#F3ECE0' }, // Deep Espresso
+  { bg: '#252422', accent: '#C9A46B', ink: '#F2ECE1' }, // Charcoal Linen
+  { bg: '#213028', accent: '#C9A46B', ink: '#F0ECE2' }, // Botanical Pine
+  { bg: '#452D24', accent: '#D4B483', ink: '#F6EFE4' }, // Terracotta Umber
+  { bg: '#3B3228', accent: '#C9A46B', ink: '#F4EDE1' }, // Warm Walnut
+  { bg: '#2E362F', accent: '#C9A46B', ink: '#F1EDE3' }, // Sage Folio
+  { bg: '#4E241C', accent: '#D9B67E', ink: '#F7EFE5' }, // Cinnabar Umber
+  { bg: '#2E2D2B', accent: '#C9A46B', ink: '#F0EAE0' }, // Smoked Slate
 ];
 
 /** 文件名不当标题：去掉扩展名/下划线/连字符堆叠，排版成书名样子。 */
@@ -68,11 +66,25 @@ export const BookCover: React.FC<BookCoverProps> = ({
   progress,
   className = '',
 }) => {
+  const trimmedSrc = src?.trim() || '';
   const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
   useEffect(() => {
     setImgError(false);
-  }, [src]);
-  const hasRealCover = Boolean(src && src.trim() && !imgError);
+    setImgLoaded(false);
+    const el = imgRef.current;
+    if (el && el.complete && trimmedSrc) {
+      if (el.naturalWidth >= 60 && el.naturalHeight >= 80) {
+        setImgLoaded(true);
+      } else if (el.naturalWidth > 0 || el.naturalHeight > 0) {
+        setImgError(true);
+      }
+    }
+  }, [trimmedSrc]);
+
+  const shouldTryImage = Boolean(trimmedSrc && !imgError);
   const displayAuthor = normalizeLibraryAuthor(author);
   const displayTitle = cleanCoverTitle(title);
   const palette = CLOTH_PALETTES[hashTitle(displayTitle) % CLOTH_PALETTES.length];
@@ -81,69 +93,121 @@ export const BookCover: React.FC<BookCoverProps> = ({
 
   return (
     <div
-      className={`relative overflow-hidden select-none shrink-0 bg-[var(--i2-surface-elevated)] dark:bg-[var(--i2-fill-secondary)] ${SIZE_CLASSES[size]} ${className}`}
+      className={`relative overflow-hidden select-none shrink-0 ${SIZE_CLASSES[size]} ${className}`}
       style={{
-        boxShadow: '0 10px 26px rgba(20, 18, 14, 0.13), 0 2px 6px rgba(20, 18, 14, 0.08)',
+        backgroundColor: palette.bg,
+        boxShadow: '0 16px 36px rgba(0, 0, 0, 0.45), 0 4px 10px rgba(0, 0, 0, 0.28)',
       }}
     >
-      {hasRealCover ? (
-        <img
-          src={src}
-          alt={title}
-          loading="lazy"
-          decoding="async"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-cover outline outline-1 -outline-offset-1 outline-black/10 dark:outline-white/10"
-        />
-      ) : (
+      {/* Solid bespoke cloth/leather typographic base layer — always rendered underneath */}
+      <div
+        dir={rtl ? 'rtl' : 'ltr'}
+        className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3.5 relative"
+        style={{
+          backgroundColor: palette.bg,
+          color: palette.ink,
+          backgroundImage:
+            'radial-gradient(ellipse 90% 70% at 65% 15%, rgba(201,164,107,0.09) 0%, rgba(0,0,0,0) 70%), linear-gradient(180deg, rgba(255,255,255,0.035) 0%, rgba(0,0,0,0.18) 100%)',
+        }}
+      >
+        {/* Antique champagne-gold foil frame inset */}
+        {size !== 'xs' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-[5px] rounded-[2px] border"
+            style={{ borderColor: `${palette.accent}2E` }}
+          />
+        )}
+
         <div
-          dir={rtl ? 'rtl' : 'ltr'}
-          className="w-full h-full flex flex-col justify-between p-2.5 sm:p-3"
-          style={{ backgroundColor: palette.bg, color: palette.ink }}
+          className="relative z-10 w-full border-t pt-1.5"
+          style={{ borderColor: `${palette.accent}66` }}
         >
-          <div className="w-full border-t pt-1.5" style={{ borderColor: `${palette.accent}55` }}>
+          <div
+            className="line-clamp-3 font-medium leading-snug tracking-[0.01em]"
+            style={{
+              fontFamily: rtl
+                ? '"Amiri", "Noto Naskh Arabic", serif'
+                : '"Noto Serif SC", "Cormorant Garamond", Georgia, serif',
+              fontSize:
+                size === 'xs'
+                  ? '8px'
+                  : size === 'sm'
+                    ? '9.5px'
+                    : size === 'hero'
+                      ? '14.5px'
+                      : size === 'lg'
+                        ? '13px'
+                        : '12px',
+            }}
+          >
+            {displayTitle}
+          </div>
+        </div>
+
+        {size !== 'xs' && (
+          <div
+            className="relative z-10 pt-1.5 border-t flex items-center justify-between gap-1"
+            style={{ borderColor: `${palette.accent}38` }}
+          >
             <div
-              className="line-clamp-3 font-medium leading-snug"
+              className="truncate tracking-[0.04em]"
               style={{
-                fontFamily: rtl
-                  ? '"Amiri", "Noto Naskh Arabic", serif'
-                  : '"Noto Serif SC", "New York", Georgia, serif',
-                fontSize: size === 'xs' ? '8px' : size === 'sm' ? '9px' : size === 'hero' ? '14px' : '12px',
+                fontSize: size === 'sm' ? '7.5px' : '9.5px',
+                color: palette.accent,
+                opacity: displayAuthor ? 0.88 : 0.55,
               }}
             >
-              {title}
+              {displayAuthor || 'ONE ARCHIVE'}
             </div>
           </div>
-          {size !== 'xs' && displayAuthor && (
-            <div
-              className="truncate opacity-75"
-              style={{
-                fontSize: size === 'sm' ? '8px' : '10px',
-                color: palette.accent,
-              }}
-            >
-              {displayAuthor}
-            </div>
-          )}
-        </div>
+        )}
+      </div>
+
+      {/* Real cover image overlay — only revealed once verified >= 60×80 */}
+      {shouldTryImage && (
+        <img
+          ref={imgRef}
+          src={trimmedSrc}
+          alt={displayTitle}
+          loading="lazy"
+          decoding="async"
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth >= 60 && img.naturalHeight >= 80) {
+              setImgLoaded(true);
+            } else {
+              setImgError(true);
+            }
+          }}
+          onError={() => {
+            setImgError(true);
+            setImgLoaded(false);
+          }}
+          className={`absolute inset-0 z-10 w-full h-full object-cover transition-opacity duration-200 ${
+            imgLoaded ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
       )}
 
-      {/* Subtle book-spine crease for tactile Apple Books realism */}
+      {/* Subtle vertical cloth-spine crease for rare-book realism */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-0 w-[6px]"
+        className="pointer-events-none absolute inset-y-0 left-0 z-20 w-[7px]"
         style={{
-          background: 'linear-gradient(90deg, rgba(0,0,0,0.22) 0%, rgba(255,255,255,0.14) 55%, rgba(0,0,0,0) 100%)',
+          background:
+            'linear-gradient(90deg, rgba(0,0,0,0.34) 0%, rgba(255,245,225,0.12) 48%, rgba(0,0,0,0.14) 72%, rgba(0,0,0,0) 100%)',
         }}
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[inherit] ring-1 ring-inset ring-black/10 dark:ring-white/10"
+        className="pointer-events-none absolute inset-0 z-20 rounded-[inherit] ring-1 ring-inset ring-white/[0.08]"
       />
 
+      {/* Thin champagne-brass progress bar at bottom */}
       {pct > 0 && size !== 'xs' && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-black/25">
-          <div className="h-full bg-[var(--i2-seal)]" style={{ width: `${pct}%` }} />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-30 h-[2.5px] bg-black/45">
+          <div className="h-full bg-[var(--accent-brass)]" style={{ width: `${pct}%` }} />
         </div>
       )}
     </div>
@@ -192,10 +256,10 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
 
   const badgeClass =
     pct >= 99
-      ? 'bg-[#256D46] text-white'
+      ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border border-[var(--accent-brass)]/30'
       : pct > 0
-        ? 'bg-[#9B5B2E] text-white'
-        : 'bg-[#1D4ED8] dark:bg-[#2563EB] text-white';
+        ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] border border-transparent'
+        : 'bg-[var(--bg-console)] text-[var(--ink-stone)] border border-[var(--hairline-strong)]';
 
   const pagesLabel = pages > 0
     ? locale === 'en'
@@ -223,13 +287,13 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
           else onSelect();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-lg p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 ${
+      className={`group flex flex-col text-left cursor-pointer rounded-[8px] p-2.5 -m-2.5 transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-brass)] ${
         isSelected
-          ? 'bg-black/[0.04] dark:bg-white/[0.07]'
-          : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.04]'
+          ? 'bg-[var(--i2-fill)] ring-1 ring-[var(--accent-brass)]/35'
+          : 'hover:bg-[var(--i2-fill)]/70'
       }`}
     >
-      {/* Tactile macOS Apple Books 2:3 Cover */}
+      {/* Tactile 2:3 Rare-Book Cover */}
       <div className="relative w-full aspect-[2/3]">
         <BookCover
           src={book.coverImage}
@@ -244,10 +308,10 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
             type="button"
             onClick={onToggleFavorite}
             aria-label={isFavorite ? 'Remove favorite' : 'Add favorite'}
-            className={`absolute top-2 right-2 w-7 h-7 rounded-full flex items-center justify-center  transition-opacity ${
+            className={`absolute top-2 right-2 z-30 w-7 h-7 rounded-full flex items-center justify-center transition-opacity ${
               isFavorite
-                ? 'opacity-100 bg-black/50 text-[#F5C04F]'
-                : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-black/40 text-white/90 hover:bg-black/60'
+                ? 'opacity-100 bg-[#0C0B0A]/75 text-[var(--accent-brass)] border border-[var(--accent-brass)]/45'
+                : 'opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[#0C0B0A]/65 text-[var(--ink-primary)]/90 hover:bg-[#0C0B0A]/85'
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current' : ''}`} />
@@ -255,12 +319,12 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
         )}
       </div>
 
-      {/* Exact macOS Apple Books Action Row directly beneath cover */}
+      {/* Hairline Monograph Action Row */}
       <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
-        <span className={`inline-flex items-center px-2 py-[2px] rounded-full text-[10.5px] font-semibold tracking-tight leading-tight tabular-nums ${badgeClass}`}>
+        <span className={`inline-flex items-center px-2 py-[1.5px] rounded-[4px] text-[10px] font-medium tracking-[0.04em] leading-tight tabular-nums ${badgeClass}`}>
           {badgeLabel}
         </span>
-        <div className="flex items-center gap-0.5 text-[#75716B] dark:text-[#9A948A]">
+        <div className="flex items-center gap-0.5 text-[var(--ink-stone)]">
           {onCloudAction && (
             <button
               type="button"
@@ -268,12 +332,12 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
               disabled={isDownloading}
               aria-label={isOfflineCached ? 'Saved offline' : 'Download offline'}
               title={isOfflineCached ? (locale === 'en' ? 'Saved offline' : '已离线保存') : (locale === 'en' ? 'Save offline' : '下载离线全本')}
-              className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors disabled:opacity-60"
+              className="w-6 h-6 rounded-[5px] flex items-center justify-center hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors disabled:opacity-60"
             >
               {isDownloading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-brass)]" />
               ) : isOfflineCached ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#256D46]" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-brass)]" />
               ) : (
                 <CloudDownload className="w-3.5 h-3.5" />
               )}
@@ -287,7 +351,7 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
             }}
             aria-label={`${book.title} 详情`}
             title={locale === 'en' ? 'Book Details' : locale === 'ar' ? 'تفاصيل الكتاب' : '查看详情与目录'}
-            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors"
+            className="w-6 h-6 rounded-[5px] flex items-center justify-center hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -297,16 +361,16 @@ export const LibraryBookCard: React.FC<LibraryBookCardProps> = ({
       {/* Complete Book Title + Author & Verified Page Count */}
       <div dir={rtl ? 'rtl' : 'ltr'} className="mt-1.5 px-0.5 min-w-0 w-full space-y-0.5">
         <h3
-          className="text-[13.5px] font-semibold leading-snug text-[#1C1B19] dark:text-[#F2EFE8] line-clamp-2"
+          className="text-[13.5px] font-medium leading-snug text-[var(--ink-primary)] line-clamp-2"
           style={{
             fontFamily: rtl
               ? '"Amiri", "Noto Naskh Arabic", serif'
-              : '"PingFang SC", "Noto Sans CJK SC", -apple-system, sans-serif',
+              : '"Noto Serif SC", "Cormorant Garamond", Georgia, serif',
           }}
         >
           {book.title}
         </h3>
-        <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
+        <div className="text-[11.5px] text-[var(--ink-stone)] truncate tabular-nums">
           {[displayAuthor, pagesLabel, fmt === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
         </div>
       </div>
@@ -378,7 +442,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           onOpen();
         }
       }}
-      className={`group flex flex-col text-left cursor-pointer rounded-lg p-2 -m-2 transition-colors duration-150 outline-none focus-visible:ring-2 focus-visible:ring-[#1D4ED8]/40 hover:bg-black/[0.025] dark:hover:bg-white/[0.04] ${
+      className={`group flex flex-col text-left cursor-pointer rounded-[8px] p-2.5 -m-2.5 transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent-brass)] hover:bg-[var(--i2-fill)]/70 ${
         isOpening ? 'opacity-80 pointer-events-none' : ''
       }`}
     >
@@ -392,8 +456,8 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
           className="!w-full !h-full !rounded-[5px] transition-transform duration-200 group-hover:-translate-y-1"
         />
         {isOpening && (
-          <div className="absolute inset-0 rounded-[5px] bg-black/45 -[2px] flex flex-col items-center justify-center gap-1.5 text-white">
-            <Loader2 className="w-5 h-5 animate-spin" />
+          <div className="absolute inset-0 z-30 rounded-[5px] bg-[#0C0B0A]/70 backdrop-blur-[2px] flex flex-col items-center justify-center gap-1.5 text-[var(--ink-primary)]">
+            <Loader2 className="w-5 h-5 animate-spin text-[var(--accent-brass)]" />
             <span className="text-[11px] font-medium">
               {locale === 'en' ? 'Opening full book…' : locale === 'ar' ? 'جارٍ فتح الكتاب…' : '正在导入全本…'}
             </span>
@@ -401,18 +465,18 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
         )}
       </div>
 
-      {/* Exact macOS Apple Books Action Row */}
+      {/* Hairline Monograph Action Row */}
       <div className="mt-2.5 flex items-center justify-between gap-2 px-0.5">
         <span
-          className={`inline-flex items-center px-2 py-[2px] rounded-full text-[10.5px] font-semibold tracking-tight leading-tight ${
+          className={`inline-flex items-center px-2 py-[1.5px] rounded-[4px] text-[10px] font-medium tracking-[0.04em] leading-tight border ${
             isInShelf
-              ? 'bg-[#256D46] text-white'
-              : 'bg-[#1D4ED8] dark:bg-[#2563EB] text-white'
+              ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/30'
+              : 'bg-[var(--bg-console)] text-[var(--ink-stone)] border-[var(--hairline-strong)]'
           }`}
         >
           {badgeText}
         </span>
-        <div className="flex items-center gap-0.5 text-[#75716B] dark:text-[#9A948A]">
+        <div className="flex items-center gap-0.5 text-[var(--ink-stone)]">
           <button
             type="button"
             onClick={onCloudDownload}
@@ -423,12 +487,12 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
                 ? (locale === 'en' ? 'Saved to shelf' : '已加入书架')
                 : (locale === 'en' ? 'Download full book to shelf' : '下载全本到书架')
             }
-            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors disabled:opacity-75"
+            className="w-6 h-6 rounded-[5px] flex items-center justify-center hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors disabled:opacity-75"
           >
             {isDownloading ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1D4ED8]" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-brass)]" />
             ) : isInShelf ? (
-              <CheckCircle2 className="w-3.5 h-3.5 text-[#256D46]" />
+              <CheckCircle2 className="w-3.5 h-3.5 text-[var(--accent-brass)]" />
             ) : (
               <CloudDownload className="w-3.5 h-3.5" />
             )}
@@ -438,7 +502,7 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
             onClick={onInspect}
             aria-label={`${title} 详情`}
             title={locale === 'en' ? 'Book Details' : locale === 'ar' ? 'تفاصيل الكتاب' : '查看书籍详情'}
-            className="w-6 h-6 rounded-full flex items-center justify-center hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors"
+            className="w-6 h-6 rounded-[5px] flex items-center justify-center hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors"
           >
             <MoreHorizontal className="w-4 h-4" />
           </button>
@@ -448,16 +512,16 @@ export const AppleGalleryBookCard: React.FC<AppleGalleryBookCardProps> = ({
       {/* Full Title + Author & Real Page Count */}
       <div dir={rtl ? 'rtl' : 'ltr'} className="mt-1.5 px-0.5 min-w-0 w-full space-y-0.5">
         <h3
-          className="text-[13.5px] font-semibold leading-snug text-[#1C1B19] dark:text-[#F2EFE8] line-clamp-2"
+          className="text-[13.5px] font-medium leading-snug text-[var(--ink-primary)] line-clamp-2"
           style={{
             fontFamily: rtl
               ? '"Amiri", "Noto Naskh Arabic", serif'
-              : '"PingFang SC", "Noto Sans CJK SC", -apple-system, sans-serif',
+              : '"Noto Serif SC", "Cormorant Garamond", Georgia, serif',
           }}
         >
           {title}
         </h3>
-        <div className="text-[11.5px] text-[#7A756D] dark:text-[#9A948B] truncate tabular-nums">
+        <div className="text-[11.5px] text-[var(--ink-stone)] truncate tabular-nums">
           {[displayAuthor, pagesText, format === 'PDF' ? 'PDF' : ''].filter(Boolean).join(' · ')}
         </div>
       </div>

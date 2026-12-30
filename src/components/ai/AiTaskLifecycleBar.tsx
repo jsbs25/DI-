@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, CircleAlert, Loader2, ShieldCheck } from 'lucide-react';
+import { CheckCircle2, CircleAlert, Loader2, ShieldCheck, X } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
   fetchUnifiedContext,
@@ -24,6 +24,7 @@ export interface AiLifecycleStepSummary {
 interface AiTaskLifecycleBarProps {
   lang: Language;
   isStreaming: boolean;
+  latestTask?: boolean;
   latestSteps?: AiLifecycleStepSummary[];
   latestModel?: string;
   latestDurationMs?: number;
@@ -72,6 +73,7 @@ function loadConsentOnce(): Promise<UnifiedConsentSettings | null> {
 export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   lang,
   isStreaming,
+  latestTask,
   latestSteps = [],
   latestModel,
   latestDurationMs,
@@ -81,9 +83,25 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   const isAr = lang === 'ar';
   const [consent, setConsent] = useState<UnifiedConsentSettings | null>(() => cachedConsent);
   const [toggling, setToggling] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+
+  const hasActivity = Boolean(
+    isStreaming ||
+      latestTask ||
+      latestSteps.length > 0 ||
+      lastError ||
+      (typeof latestDurationMs === 'number' && latestDurationMs > 0),
+  );
+  const runSig = `${latestModel || ''}:${latestDurationMs || 0}:${latestSteps.length}:${lastError || ''}`;
 
   useEffect(() => {
-    if (consent) return;
+    if (isStreaming || hasActivity) {
+      setDismissed(false);
+    }
+  }, [isStreaming, runSig, hasActivity]);
+
+  useEffect(() => {
+    if (!hasActivity || consent) return;
     let alive = true;
     void loadConsentOnce().then((loaded) => {
       if (alive && loaded) setConsent(loaded);
@@ -91,14 +109,17 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
     return () => {
       alive = false;
     };
-  }, [consent]);
+  }, [hasActivity, consent]);
+
+  if (!isStreaming && (!hasActivity || dismissed)) {
+    return null;
+  }
 
   const overall = deriveOverallStatus(isStreaming, latestSteps, lastError);
-  const hasActivity = isStreaming || latestSteps.length > 0 || Boolean(lastError) || Boolean(latestDurationMs);
 
   const stageLabel: Record<AiTaskLifecycleStatus, string> = isZh
     ? {
-        planned: '就绪',
+        planned: '准备推演',
         executing: '执行推理中',
         verifying: '结果校验中',
         succeeded: '已完成验证',
@@ -106,14 +127,14 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
       }
     : isAr
       ? {
-          planned: 'جاهز',
+          planned: 'جاري التحضير',
           executing: 'قيد التنفيذ',
           verifying: 'قيد التحقق',
           succeeded: 'تم التحقق',
           failed: 'فشل التنفيذ',
         }
       : {
-          planned: 'Ready',
+          planned: 'Preparing',
           executing: 'Executing',
           verifying: 'Verifying',
           succeeded: 'Verified',
@@ -136,40 +157,31 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[#F8F7F3]/80 px-4 py-1.5 text-[11px] text-[var(--ink-stone)] sm:px-6"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-elevated)]/90 px-4 py-1.5 text-[11px] text-[var(--ink-stone)] sm:px-6"
     >
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {hasActivity ? (
-          <span
-            className={`inline-flex items-center gap-1.5 font-medium ${
-              overall === 'failed'
-                ? 'text-[#B83B2A]'
-                : overall === 'succeeded'
-                  ? 'text-[#2E6B47]'
-                  : 'text-[var(--ink-primary)]'
-            }`}
-          >
-            {overall === 'executing' || overall === 'verifying' ? (
-              <Loader2 className="h-3 w-3 animate-spin text-[#B83B2A]" />
-            ) : overall === 'failed' ? (
-              <CircleAlert className="h-3 w-3" />
-            ) : (
-              <CheckCircle2 className="h-3 w-3" />
-            )}
-            <span>{stageLabel[overall]}</span>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--ink-primary)]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#2E6B47]/80" aria-hidden="true" />
-            <span>
-              {isZh ? 'ONE CORE · 统一推理内核' : isAr ? 'نواة ONE الموحدة' : 'ONE CORE · Reasoning Engine'}
-            </span>
-          </span>
-        )}
+        <span
+          className={`inline-flex items-center gap-1.5 font-medium ${
+            overall === 'failed'
+              ? 'text-[var(--accent-vermilion)]'
+              : overall === 'succeeded'
+                ? 'text-[var(--accent-brass)]'
+                : 'text-[var(--ink-primary)]'
+          }`}
+        >
+          {isStreaming || overall === 'executing' || overall === 'verifying' ? (
+            <Loader2 className="h-3 w-3 animate-spin text-[var(--accent-brass)]" />
+          ) : overall === 'failed' ? (
+            <CircleAlert className="h-3 w-3" />
+          ) : (
+            <CheckCircle2 className="h-3 w-3" />
+          )}
+          <span>{stageLabel[overall]}</span>
+        </span>
 
         {latestModel && (
           <>
-            <span aria-hidden="true" className="opacity-45">·</span>
+            <span aria-hidden="true" className="opacity-40">·</span>
             <span className="atelier-mono max-w-[160px] truncate text-[10px] text-[var(--ink-archive)]">
               {latestModel}
             </span>
@@ -178,7 +190,7 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
 
         {typeof latestDurationMs === 'number' && latestDurationMs > 0 && (
           <>
-            <span aria-hidden="true" className="opacity-45">·</span>
+            <span aria-hidden="true" className="opacity-40">·</span>
             <span className="atelier-mono text-[10px] tabular-nums text-[var(--ink-archive)]">
               {latestDurationMs >= 1000
                 ? `${(latestDurationMs / 1000).toFixed(1)}s`
@@ -189,7 +201,7 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
 
         {latestSteps.length > 0 && (
           <>
-            <span aria-hidden="true" className="opacity-45">·</span>
+            <span aria-hidden="true" className="opacity-40">·</span>
             <span className="atelier-mono text-[10px] tabular-nums text-[var(--ink-archive)]">
               {latestSteps.filter((s) => s.status === 'done').length}/{latestSteps.length}{' '}
               {isZh ? '步骤' : isAr ? 'خطوات' : 'steps'}
@@ -199,8 +211,8 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
 
         {lastError && (
           <>
-            <span aria-hidden="true" className="opacity-45">·</span>
-            <span className="max-w-[240px] truncate text-[#B83B2A]">{lastError}</span>
+            <span aria-hidden="true" className="opacity-40">·</span>
+            <span className="max-w-[240px] truncate text-[var(--accent-vermilion)]">{lastError}</span>
           </>
         )}
       </div>
@@ -220,7 +232,7 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
           >
             <ShieldCheck
               className={`h-3.5 w-3.5 ${
-                consent.sharePersonalOsWithAi ? 'text-[#2E6B47]' : 'text-[var(--ink-archive)]'
+                consent.sharePersonalOsWithAi ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-archive)]'
               }`}
             />
             <span>
@@ -232,6 +244,18 @@ export const AiTaskLifecycleBar: React.FC<AiTaskLifecycleBarProps> = ({
                   ? 'Workspace context on'
                   : 'Workspace context off'}
             </span>
+          </button>
+        )}
+
+        {!isStreaming && (
+          <button
+            type="button"
+            onClick={() => setDismissed(true)}
+            aria-label={isZh ? '收起状态栏' : isAr ? 'إغلاق الشريط' : 'Dismiss status bar'}
+            title={isZh ? '收起' : 'Dismiss'}
+            className="flex h-5 w-5 items-center justify-center rounded text-[var(--ink-archive)] transition-colors hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] cursor-pointer"
+          >
+            <X className="h-3 w-3" />
           </button>
         )}
       </div>

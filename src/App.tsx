@@ -29,6 +29,7 @@ import {
 import { AtelierInkStage } from './components/atelier/AtelierInkStage.tsx';
 import { atelierInkBus } from './components/atelier/atelierInkBus.ts';
 import { oneCoreBus, type FloatingLiveCaptionState } from './core/unifiedCore.ts';
+import { installQuantumInteractionEngine } from './utils/quantumMotion.ts';
 
 // Resilient lazy wrapper: retries transient dynamic import / Vite dep-optimization fetch glitches
 function lazyWithRetry<T extends React.ComponentType<any>>(
@@ -206,8 +207,14 @@ class WorkspaceErrorBoundary extends React.Component<
 
 export default function App() {
   const [lang, setLang] = useState<Language>('zh');
-  // 全站默认博物馆棉纸外观（仅图书馆阅读器保留独立夜读模式）
-  const [theme] = useState<'light' | 'dark'>('light');
+  // 全站默认玄墨曜石 Noir Atelier（支持一键切换温润古籍宣纸 Parchment；图书馆阅读器保留独立 6 套阅读主题）
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('one-atelier-surface-v2') === 'parchment' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
   const [personalOsOpen, setPersonalOsOpen] = useState(false);
   useEffect(() => {
     const onOpenPersonalOs = () => setPersonalOsOpen(true);
@@ -215,10 +222,18 @@ export default function App() {
     return () => window.removeEventListener('one:open-personal-os', onOpenPersonalOs);
   }, []);
   const toggleTheme = useCallback(() => {
-    // Site shell stays on Museum Cotton Paper; Library reader keeps its own night-reading switcher.
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      try {
+        localStorage.setItem('one-atelier-surface-v2', next === 'light' ? 'parchment' : 'noir');
+      } catch {}
+      return next;
+    });
   }, []);
   // 背景选择（默认黄河水墨，六种可选）：刷新后恢复上次选择
   useEffect(() => { document.documentElement.removeAttribute('data-one-bg'); try { localStorage.removeItem('one-home-bg-v1'); } catch { /* ignore */ } }, []);
+  // 安装全局未来感微物理光感与点击脉冲引擎
+  useEffect(() => installQuantumInteractionEngine(), []);
 
   const t = translations[lang] || translations.zh;
   // ONE 精密冷白神经中枢：媒体空间与研究中心从界面入口安全撤除（底层源码与数据保留不删），旧链接平滑回到中枢主页。
@@ -343,17 +358,20 @@ export default function App() {
     }
     const effectiveDark = readerOn && readerSurface
       ? readerSurface.isDark
-      : false;
+      : theme === 'dark';
     root.classList.toggle('dark', effectiveDark);
+    root.classList.toggle('one-parchment', !readerOn && !effectiveDark);
     const bgColor = readerOn && readerSurface
       ? readerSurface.bg
-      : '#F4F3EE';
+      : effectiveDark
+        ? '#0C0B0A'
+        : '#EAE3D5';
     root.style.colorScheme = effectiveDark ? 'dark' : 'light';
     root.style.backgroundColor = bgColor;
     document.body.style.backgroundColor = bgColor;
     try {
-      localStorage.setItem('earth-one-theme', 'light');
-      localStorage.setItem('earth-one-theme-v6', 'light');
+      localStorage.setItem('earth-one-theme', effectiveDark ? 'dark' : 'light');
+      localStorage.setItem('earth-one-theme-v6', effectiveDark ? 'dark' : 'light');
     } catch {}
     const rootMount = document.getElementById('root');
     if (rootMount) {
@@ -1313,7 +1331,7 @@ export default function App() {
     const nextSidebarOffset = showDesktopSidebar ? (showGlobeTools ? 224 : 68) : 0;
     const shouldSuspendInkStage =
       Boolean(libraryReaderActive || isBossSession) ||
-      nextDockMode === 'ambient';
+      currentTab !== 'globe';
     atelierInkBus.setState({
       suspended: shouldSuspendInkStage,
       dockMode: nextDockMode,
@@ -1325,6 +1343,11 @@ export default function App() {
   return (
     <PlayerProvider>
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[100dvh] w-full max-w-full text-[var(--ink-primary)] font-sans overflow-x-clip transition-colors">
+      <div className="one-quantum-backdrop" aria-hidden="true">
+        <div className="one-quantum-horizon" />
+        <div className="one-quantum-grid" />
+        <div className="one-quantum-ambient-cursor" />
+      </div>
       <AtelierInkStage lang={lang} />
       {welcomeToast && currentTab !== 'interpreter' && <div className="fixed top-[calc(var(--one-safe-top)+4.25rem)] left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 border border-[var(--hairline-strong)] bg-[var(--bg-paper)] text-[var(--ink-primary)] text-xs flex items-center gap-2"><Compass className="w-4 h-4 text-[var(--ink-stone)]" /><span>{welcomeToast}</span></div>}
 
@@ -1337,6 +1360,8 @@ export default function App() {
         onToggleCollapsed={() => setShowGlobeTools((v) => !v)}
         onOpenPrivateSpace={handleOpenPrivateSpace}
         onOpenPersonalOs={() => setPersonalOsOpen(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         hidden={!showDesktopSidebar}
         flushTop
         wifeNames={currentUser?.memberNumber === '00002'}
@@ -1358,6 +1383,7 @@ export default function App() {
           lang={lang}
           onSelectLang={setLang}
           theme={theme}
+          onToggleTheme={toggleTheme}
           currentUser={currentUser}
           onOpenProfile={() => currentUser && setProfileModalUser(currentUser)}
           onOpenPrivateSpace={handleOpenPrivateSpace}

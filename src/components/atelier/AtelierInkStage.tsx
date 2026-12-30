@@ -1502,30 +1502,32 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
       ? { left: `${snap.sidebarOffsetPx}px`, right: 0 }
       : { left: 0, right: 0 };
 
+  const showFishCanvas = snap.dockMode === 'home' && !snap.suspended;
+  const isNoirSurface =
+    typeof document !== 'undefined' && !document.documentElement.classList.contains('one-parchment');
+
   return (
     <>
-      {/* Archival Cotton Paper Fiber Micro-Noise & Window-Light Vignette */}
+      {/* Subtle Architectural Grain Veil */}
       <div className="atelier-paper-veil" aria-hidden="true" />
 
-      {/* Swiss Print Registration Marks (desktop/tablet subtle corner cues) */}
-      <span className="atelier-reg-mark atelier-reg-tl hidden sm:block" aria-hidden="true" />
-      <span className="atelier-reg-mark atelier-reg-tr hidden sm:block" aria-hidden="true" />
-      <span className="atelier-reg-mark atelier-reg-bl hidden sm:block" aria-hidden="true" />
-      <span className="atelier-reg-mark atelier-reg-br hidden sm:block" aria-hidden="true" />
-
-      {/* Persistent 60fps Authentic Sumi-e Ink Fish + Vortex Morph Canvas
-          Swims quietly beneath content cards (z-[5]) when idle, rises (z-[36]) when morphed into dock */}
+      {/* Persistent 60fps Sumi-e Koi Sanctuary — strictly Home only so it NEVER collides with AI/Interpreter consoles */}
       <canvas
         ref={canvasRef}
         id="atelier-global-canvas"
         aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 block h-full w-full ${
+        style={
+          isNoirSurface
+            ? { filter: 'invert(0.86) sepia(0.32) saturate(0.85) hue-rotate(8deg)', opacity: showFishCanvas ? 0.42 : 0 }
+            : { opacity: showFishCanvas ? 0.72 : 0 }
+        }
+        className={`pointer-events-none fixed inset-0 block h-full w-full transition-opacity duration-300 ${
           snap.awake || snap.kbOpen ? 'z-[36]' : 'z-[5]'
-        }`}
+        } ${showFishCanvas ? '' : 'hidden'}`}
       />
 
-      {/* Interactive Morphed Dock Layer (Home, AI Center & Live Translate — dissolves back to fish when idle) */}
-      {isInteractiveDock && (
+      {/* Interactive Morphed Dock Layer (Home sanctuary only — AI Center & Live Translate own dedicated precision consoles) */}
+      {isHome && (
         <>
           {/* Live Voice Recognition Preview / Feedback */}
           {snap.whisperText && (
@@ -1740,21 +1742,7 @@ export const AtelierInkStage: React.FC<{ lang: Language }> = ({ lang }) => {
             </button>
           </div>
 
-          {/* Subtle Functional Wake Hint (shown once before first wake, hidden when full composer is open or on tiny-height screens) */}
-          {!snap.hasWokenOnce && !snap.awake && snap.bottomClearancePx === 0 && (
-            <div
-              style={dockContainerStyle}
-              className="pointer-events-none fixed bottom-[10px] z-[6] text-center text-[10.5px] tracking-[0.06em] text-[var(--ink-archive)]/85 [@media(max-height:700px)]:hidden"
-            >
-              {isHome
-                ? lang === 'en'
-                  ? 'Tap ink fish for quick controls'
-                  : '轻触游鱼唤起快捷按键'
-                : lang === 'en'
-                  ? 'Tap or swipe bottom to open voice & keyboard'
-                  : '轻触或滑动底部唤起语音与键盘'}
-            </div>
-          )}
+          {/* Subtle Functional Wake Hint removed on non-Home pages to avoid overlapping dedicated consoles */}
         </>
       )}
     </>

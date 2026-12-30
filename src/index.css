@@ -343,8 +343,8 @@
     /* Typography — font stacks */
     --i2-font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Microsoft YaHei', system-ui, sans-serif;
     /* 江湖气三语字体系统（Boss 定版）：英 Playfair / 中书法+衬线 / 阿 Amiri 书法 */
-    --i2-font-serif: 'Playfair Display', Georgia, 'Noto Serif SC', 'Songti SC', 'STSong', 'Times New Roman', serif;
-    --qh-font-calli: 'ONE UI CJK', 'Ma Shan Zheng', 'Long Cang', 'Noto Serif SC', 'Songti SC', serif;
+    --i2-font-serif: 'Cormorant Garamond', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+    --qh-font-calli: 'Noto Serif SC', 'Cormorant Garamond', 'Songti SC', Georgia, serif;
     --i2-font-arabic: 'Amiri', 'Aref Ruqaa', 'Noto Naskh Arabic', 'Scheherazade New', 'Geeza Pro', 'Traditional Arabic', serif;
     --i2-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     /* Typography — type scale (size / leading / weight / tracking) */
@@ -3211,147 +3211,232 @@ html:not(.pink-theme):not(.one-reader-active) .one-library-main { scroll-padding
 }
 
 /* ============================================================================
-   ONE · 独一 — ATELIER EDITION SITEWIDE DESIGN SYSTEM
-   Museum Cotton Paper #F4F3EE · Desk Linen #EAE8E1 · Sumi Ink #141413 ·
-   Stone Ink #5E5C56 · Archival Ink #9B988F · Sole Vermilion #B83227
-   Zero black bg · Zero neon · Zero gradient cards · Hairline 0.5px–1px rules
-   Library preserves exact existing layout/grid & independent reader night mode.
+   ONE · 独一 — NOIR ATELIER ARCHITECTURAL DESIGN SYSTEM
+   Default: Warm Basalt Obsidian #0C0B0A · Smoked Walnut #141210 ·
+            Antique Ivory #F0EAE0 · Travertine #A1988C ·
+            Brushed Champagne Brass #C9A46B · Imperial Vermilion #C84B31
+   Optional Toggle (html.one-parchment): Warm Antique Linen #EAE3D5 (zero cold white)
+   Zero blue · Zero purple · Zero AI-slop gradients · Zero brush-font gimmicks
+   Library Reader preserves its 6 independent reading themes untouched.
    ============================================================================ */
 :root {
-  --bg-desk: #EAE8E1;
-  --bg-paper: #F4F3EE;
-  --bg-paper-rgb: 244, 243, 238;
-  --ink-primary: #141413;
-  --ink-stone: #5E5C56;
-  --ink-archive: #9B988F;
-  --hairline: rgba(20, 20, 19, 0.09);
-  --hairline-strong: rgba(20, 20, 19, 0.22);
-  --reg-mark: rgba(20, 20, 19, 0.16);
-  --accent-vermilion: #B83227;
-  --accent-vermilion-soft: rgba(184, 50, 39, 0.08);
+  --bg-desk: #080706;
+  --bg-paper: #0C0B0A;
+  --bg-paper-rgb: 12, 11, 10;
+  --bg-elevated: #141210;
+  --bg-console: #1B1815;
+  --ink-primary: #F0EAE0;
+  --ink-stone: #A1988C;
+  --ink-archive: #6D665D;
+  --hairline: rgba(240, 234, 224, 0.085);
+  --hairline-strong: rgba(240, 234, 224, 0.17);
+  --reg-mark: rgba(201, 164, 107, 0.22);
+  --accent-brass: #C9A46B;
+  --accent-brass-hover: #DFBE8A;
+  --accent-brass-soft: rgba(201, 164, 107, 0.12);
+  --accent-vermilion: #C84B31;
+  --accent-vermilion-soft: rgba(200, 75, 49, 0.14);
 
   /* Canonical unified mappings for --nh-*, --color-one-*, --i2-*, --cer-*, --qi-* */
-  --nh-canvas: #F4F3EE;
-  --nh-surface: #F4F3EE;
-  --nh-surface-muted: #EAE8E1;
-  --nh-surface-subtle: #E2DFD6;
-  --nh-ink: #141413;
-  --nh-ink-muted: #5E5C56;
-  --nh-ink-subtle: #9B988F;
-  --nh-border: rgba(20, 20, 19, 0.09);
-  --nh-border-strong: rgba(20, 20, 19, 0.22);
-  --nh-grid-line: rgba(20, 20, 19, 0.05);
-  --nh-signal: #141413;
-  --nh-signal-hover: #2C2B29;
-  --nh-signal-strong: #141413;
-  --nh-signal-soft: rgba(20, 20, 19, 0.06);
-  --nh-signal-border: rgba(20, 20, 19, 0.22);
-  --nh-live: #B83227;
+  --nh-canvas: #0C0B0A;
+  --nh-surface: #141210;
+  --nh-surface-muted: #1B1815;
+  --nh-surface-subtle: #231F1B;
+  --nh-ink: #F0EAE0;
+  --nh-ink-muted: #A1988C;
+  --nh-ink-subtle: #6D665D;
+  --nh-border: rgba(240, 234, 224, 0.085);
+  --nh-border-strong: rgba(240, 234, 224, 0.18);
+  --nh-grid-line: rgba(240, 234, 224, 0.045);
+  --nh-signal: #C9A46B;
+  --nh-signal-hover: #DFBE8A;
+  --nh-signal-strong: #F0EAE0;
+  --nh-signal-soft: rgba(201, 164, 107, 0.12);
+  --nh-signal-border: rgba(201, 164, 107, 0.3);
+  --nh-live: #C84B31;
 
-  --color-one-bg: #F4F3EE;
-  --color-one-bg-deep: #EAE8E1;
-  --color-one-surface: #F4F3EE;
-  --color-one-surface-soft: #EAE8E1;
-  --color-one-surface-elevated: #F8F7F3;
-  --color-one-text: #141413;
-  --color-one-text-muted: #5E5C56;
-  --color-one-text-dim: #9B988F;
-  --color-one-accent: #141413;
-  --color-one-accent-hover: #2C2B29;
-  --color-one-accent-soft: rgba(20, 20, 19, 0.06);
-  --color-one-gold: #8C6D3F;
-  --color-one-gold-soft: rgba(140, 109, 63, 0.10);
-  --color-one-border: rgba(20, 20, 19, 0.09);
-  --color-one-border-strong: rgba(20, 20, 19, 0.22);
-  --color-one-danger: #B83227;
+  --color-one-bg: #0C0B0A;
+  --color-one-bg-deep: #080706;
+  --color-one-surface: #141210;
+  --color-one-surface-soft: #1B1815;
+  --color-one-surface-elevated: #1E1B17;
+  --color-one-text: #F0EAE0;
+  --color-one-text-muted: #A1988C;
+  --color-one-text-dim: #6D665D;
+  --color-one-accent: #C9A46B;
+  --color-one-accent-hover: #DFBE8A;
+  --color-one-accent-soft: rgba(201, 164, 107, 0.12);
+  --color-one-gold: #C9A46B;
+  --color-one-gold-soft: rgba(201, 164, 107, 0.12);
+  --color-one-border: rgba(240, 234, 224, 0.085);
+  --color-one-border-strong: rgba(240, 234, 224, 0.18);
+  --color-one-danger: #C84B31;
 
-  --i2-bg: #F4F3EE;
-  --i2-bg-secondary: #EAE8E1;
-  --i2-bg-tertiary: #E2DFD6;
-  --i2-surface: #F8F7F3;
-  --i2-surface-elevated: #FAF9F6;
-  --i2-surface-sunken: #EAE8E1;
-  --i2-surface-grouped: #F4F3EE;
-  --i2-text: #141413;
-  --i2-text-secondary: #5E5C56;
-  --i2-text-tertiary: #9B988F;
-  --i2-brand: #141413;
-  --i2-brand-hover: #2C2B29;
-  --i2-brand-soft: rgba(20, 20, 19, 0.06);
-  --i2-on-brand: #F4F3EE;
-  --i2-seal: #B83227;
-  --i2-seal-soft: rgba(184, 50, 39, 0.08);
-  --i2-border: rgba(20, 20, 19, 0.09);
-  --i2-border-strong: rgba(20, 20, 19, 0.22);
-  --i2-separator: rgba(20, 20, 19, 0.09);
-  --i2-fill: rgba(20, 20, 19, 0.05);
-  --i2-fill-secondary: #EAE8E1;
-  --i2-fill-tertiary: #E2DFD6;
-  --i2-glass-bg: rgba(244, 243, 238, 0.92);
-  --i2-glass-bg-strong: rgba(244, 243, 238, 0.97);
-  --i2-glass-border: rgba(20, 20, 19, 0.14);
-  --i2-danger: #B83227;
+  --i2-bg: #0C0B0A;
+  --i2-bg-secondary: #141210;
+  --i2-bg-tertiary: #1B1815;
+  --i2-surface: #141210;
+  --i2-surface-elevated: #1B1815;
+  --i2-surface-sunken: #0A0908;
+  --i2-surface-grouped: #11100E;
+  --i2-text: #F0EAE0;
+  --i2-text-secondary: #A1988C;
+  --i2-text-tertiary: #6D665D;
+  --i2-brand: #C9A46B;
+  --i2-brand-hover: #DFBE8A;
+  --i2-brand-soft: rgba(201, 164, 107, 0.12);
+  --i2-on-brand: #0C0B0A;
+  --i2-seal: #C84B31;
+  --i2-seal-soft: rgba(200, 75, 49, 0.14);
+  --i2-border: rgba(240, 234, 224, 0.085);
+  --i2-border-strong: rgba(240, 234, 224, 0.18);
+  --i2-separator: rgba(240, 234, 224, 0.085);
+  --i2-fill: rgba(240, 234, 224, 0.05);
+  --i2-fill-secondary: #1B1815;
+  --i2-fill-tertiary: #231F1B;
+  --i2-glass-bg: rgba(16, 14, 12, 0.92);
+  --i2-glass-bg-strong: rgba(16, 14, 12, 0.97);
+  --i2-glass-border: rgba(240, 234, 224, 0.13);
+  --i2-danger: #C84B31;
 
-  --cer-bg: #F4F3EE;
-  --cer-surface: #F8F7F3;
-  --cer-surface-elev: #FAF9F6;
-  --cer-ink: #141413;
-  --cer-muted: #5E5C56;
-  --cer-accent: #141413;
-  --cer-border: rgba(20, 20, 19, 0.09);
-  --cer-border-strong: rgba(20, 20, 19, 0.22);
+  --cer-bg: #0C0B0A;
+  --cer-surface: #141210;
+  --cer-surface-elev: #1B1815;
+  --cer-ink: #F0EAE0;
+  --cer-muted: #A1988C;
+  --cer-accent: #C9A46B;
+  --cer-border: rgba(240, 234, 224, 0.085);
+  --cer-border-strong: rgba(240, 234, 224, 0.18);
 
-  --qi-bg: #F4F3EE;
-  --qi-canvas: #F4F3EE;
-  --qi-surface: #F8F7F3;
-  --qi-surface-warm: #EAE8E1;
-  --qi-surface-hover: #E5E2D9;
-  --qi-ink: #141413;
-  --qi-ink-secondary: #5E5C56;
-  --qi-ink-tertiary: #9B988F;
-  --qi-ink-subtle: #9B988F;
-  --qi-border: rgba(20, 20, 19, 0.09);
-  --qi-border-strong: rgba(20, 20, 19, 0.22);
-  --qi-accent: #141413;
-  --qi-accent-hover: #2C2B29;
-  --qi-accent-soft: rgba(20, 20, 19, 0.06);
-  --qi-bronze: #B83227;
-  --qi-bronze-hover: #96271E;
-  --qi-bronze-soft: rgba(184, 50, 39, 0.08);
+  --qi-bg: #0C0B0A;
+  --qi-canvas: #0C0B0A;
+  --qi-surface: #141210;
+  --qi-surface-warm: #1B1815;
+  --qi-surface-hover: #231F1B;
+  --qi-ink: #F0EAE0;
+  --qi-ink-secondary: #A1988C;
+  --qi-ink-tertiary: #6D665D;
+  --qi-ink-subtle: #6D665D;
+  --qi-border: rgba(240, 234, 224, 0.085);
+  --qi-border-strong: rgba(240, 234, 224, 0.18);
+  --qi-accent: #C9A46B;
+  --qi-accent-hover: #DFBE8A;
+  --qi-accent-soft: rgba(201, 164, 107, 0.12);
+  --qi-bronze: #C9A46B;
+  --qi-bronze-hover: #DFBE8A;
+  --qi-bronze-soft: rgba(201, 164, 107, 0.12);
 }
 
-/* Library adopts full Atelier Museum Cotton Paper & Sumi Ink format while preserving exact layout/grid */
-html.one-library-active:not(.one-reader-active) {
-  --color-one-bg: #F4F3EE;
-  --color-one-surface: #F8F7F3;
-  --color-one-surface-soft: #EAE8E1;
-  --color-one-text: #141413;
-  --color-one-text-muted: #5E5C56;
-  --color-one-border: rgba(20, 20, 19, 0.10);
-  --i2-bg: #F4F3EE;
-  --i2-surface: #F8F7F3;
-  --i2-text: #141413;
-  --i2-text-secondary: #5E5C56;
-  --i2-border: rgba(20, 20, 19, 0.10);
-  --nh-canvas: #F4F3EE;
-  --nh-surface: #F8F7F3;
-  --nh-surface-muted: #EAE8E1;
-  --nh-ink: #141413;
-  --nh-ink-muted: #5E5C56;
-  --nh-border: rgba(20, 20, 19, 0.10);
-  --nh-signal: #141413;
-  --nh-live: #B83227;
+/* Optional Warm Antique Parchment Mode (NEVER blinding white, NEVER blue) */
+html.one-parchment:not(.one-reader-active) {
+  --bg-desk: #DFD7C8;
+  --bg-paper: #EAE3D5;
+  --bg-paper-rgb: 234, 227, 213;
+  --bg-elevated: #F2ECE0;
+  --bg-console: #E2DACB;
+  --ink-primary: #1B1814;
+  --ink-stone: #5B5349;
+  --ink-archive: #8A8073;
+  --hairline: rgba(27, 24, 20, 0.10);
+  --hairline-strong: rgba(27, 24, 20, 0.22);
+  --reg-mark: rgba(140, 103, 53, 0.26);
+  --accent-brass: #8C6735;
+  --accent-brass-hover: #6E4F26;
+  --accent-brass-soft: rgba(140, 103, 53, 0.11);
+  --accent-vermilion: #B43E28;
+  --accent-vermilion-soft: rgba(180, 62, 40, 0.10);
+
+  --nh-canvas: #EAE3D5;
+  --nh-surface: #F2ECE0;
+  --nh-surface-muted: #E2DACB;
+  --nh-surface-subtle: #D8CFBE;
+  --nh-ink: #1B1814;
+  --nh-ink-muted: #5B5349;
+  --nh-ink-subtle: #8A8073;
+  --nh-border: rgba(27, 24, 20, 0.10);
+  --nh-border-strong: rgba(27, 24, 20, 0.22);
+  --nh-signal: #1B1814;
+  --nh-live: #B43E28;
+
+  --color-one-bg: #EAE3D5;
+  --color-one-bg-deep: #DFD7C8;
+  --color-one-surface: #F2ECE0;
+  --color-one-surface-soft: #E2DACB;
+  --color-one-surface-elevated: #F5F0E6;
+  --color-one-text: #1B1814;
+  --color-one-text-muted: #5B5349;
+  --color-one-text-dim: #8A8073;
+  --color-one-accent: #8C6735;
+  --color-one-accent-hover: #6E4F26;
+  --color-one-accent-soft: rgba(140, 103, 53, 0.11);
+  --color-one-gold: #8C6735;
+  --color-one-gold-soft: rgba(140, 103, 53, 0.11);
+  --color-one-border: rgba(27, 24, 20, 0.10);
+  --color-one-border-strong: rgba(27, 24, 20, 0.22);
+  --color-one-danger: #B43E28;
+
+  --i2-bg: #EAE3D5;
+  --i2-bg-secondary: #E2DACB;
+  --i2-bg-tertiary: #D8CFBE;
+  --i2-surface: #F2ECE0;
+  --i2-surface-elevated: #F5F0E6;
+  --i2-surface-sunken: #E2DACB;
+  --i2-surface-grouped: #EAE3D5;
+  --i2-text: #1B1814;
+  --i2-text-secondary: #5B5349;
+  --i2-text-tertiary: #8A8073;
+  --i2-brand: #8C6735;
+  --i2-brand-hover: #6E4F26;
+  --i2-brand-soft: rgba(140, 103, 53, 0.11);
+  --i2-on-brand: #F5F0E6;
+  --i2-seal: #B43E28;
+  --i2-seal-soft: rgba(180, 62, 40, 0.10);
+  --i2-border: rgba(27, 24, 20, 0.10);
+  --i2-border-strong: rgba(27, 24, 20, 0.22);
+  --i2-separator: rgba(27, 24, 20, 0.10);
+  --i2-fill: rgba(27, 24, 20, 0.05);
+  --i2-fill-secondary: #E2DACB;
+  --i2-fill-tertiary: #D8CFBE;
+  --i2-glass-bg: rgba(234, 227, 213, 0.94);
+  --i2-glass-bg-strong: rgba(234, 227, 213, 0.98);
+  --i2-glass-border: rgba(27, 24, 20, 0.15);
+  --i2-danger: #B43E28;
+
+  --qi-bg: #EAE3D5;
+  --qi-canvas: #EAE3D5;
+  --qi-surface: #F2ECE0;
+  --qi-surface-warm: #E2DACB;
+  --qi-surface-hover: #D9D0BF;
+  --qi-ink: #1B1814;
+  --qi-ink-secondary: #5B5349;
+  --qi-ink-tertiary: #8A8073;
+  --qi-ink-subtle: #8A8073;
+  --qi-border: rgba(27, 24, 20, 0.10);
+  --qi-border-strong: rgba(27, 24, 20, 0.22);
+  --qi-accent: #8C6735;
+  --qi-accent-hover: #6E4F26;
+  --qi-accent-soft: rgba(140, 103, 53, 0.11);
+  --qi-bronze: #8C6735;
+  --qi-bronze-hover: #6E4F26;
+  --qi-bronze-soft: rgba(140, 103, 53, 0.11);
 }
 
-/* Cotton Paper Base + Natural Window-Light Vignette (leaves Reader independent night mode untouched) */
+/* Kill legacy cursive brush-font gimmicks sitewide — pure editorial serif only */
+.qi-calli,
+.qh-calli,
+.one-ui-calli {
+  font-family: "Noto Serif SC", "Cormorant Garamond", "Songti SC", Georgia, serif !important;
+  letter-spacing: 0.01em;
+}
+
+/* Architectural Studio Light Vignette — Warm Obsidian default / Warm Parchment toggle */
 html:not(.one-reader-active),
 html:not(.one-reader-active) body {
   background-color: var(--bg-paper) !important;
   background-image: radial-gradient(
-    ellipse 84% 78% at 50% 42%,
-    rgba(255, 255, 252, 0.56) 0%,
-    rgba(244, 243, 238, 0) 64%,
-    rgba(218, 214, 202, 0.24) 100%
+    ellipse 78% 58% at 50% 0%,
+    rgba(201, 164, 107, 0.06) 0%,
+    rgba(12, 11, 10, 0) 68%
   ) !important;
   background-attachment: fixed !important;
   color: var(--ink-primary);
@@ -3361,17 +3446,27 @@ html:not(.one-reader-active) body {
   letter-spacing: 0.005em;
 }
 
-/* Archival Cotton Paper Fiber Micro-Noise (2% Opacity) */
+html.one-parchment:not(.one-reader-active),
+html.one-parchment:not(.one-reader-active) body {
+  background-image: radial-gradient(
+    ellipse 86% 74% at 50% 24%,
+    rgba(247, 241, 230, 0.48) 0%,
+    rgba(234, 227, 213, 0) 66%,
+    rgba(196, 185, 164, 0.24) 100%
+  ) !important;
+}
+
+/* Subtle Architectural Grain Veil */
 .atelier-paper-veil {
   position: fixed;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  opacity: 0.022;
+  opacity: 0.03;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)'/%3E%3C/svg%3E");
 }
 
-/* Swiss Print / Leica Viewfinder Registration Marks (6px, 0.5px) */
+/* Leica / Print Corner Registration Marks */
 .atelier-reg-mark {
   position: fixed;
   width: 6px;
@@ -3407,23 +3502,24 @@ html:not(.one-reader-active) body {
   unicode-bidi: isolate;
 }
 
-/* Sole Vermilion Breathing State Dot (#B83227 — animates ONLY when .is-active) */
+/* Sole Vermilion Breathing State Dot (#C84B31 — animates ONLY when .is-active) */
 @keyframes atelierVermilionBreath {
   0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.25; transform: scale(0.75); }
+  50% { opacity: 0.28; transform: scale(0.76); }
 }
 .atelier-vermilion-dot {
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   border-radius: 999px;
-  background-color: var(--accent-vermilion);
+  background-color: var(--accent-brass);
   flex-shrink: 0;
-  opacity: 0.88;
-  transition: width 0.2s ease, height 0.2s ease, opacity 0.2s ease;
+  opacity: 0.9;
+  transition: width 0.2s ease, height 0.2s ease, opacity 0.2s ease, background-color 0.2s ease;
 }
 .atelier-vermilion-dot.is-active {
   width: 5px;
   height: 5px;
+  background-color: var(--accent-vermilion);
   opacity: 1;
   animation: atelierVermilionBreath 1.85s ease-in-out infinite;
 }
@@ -3441,152 +3537,170 @@ html:not(.one-reader-active) body {
 }
 
 /* Minimal Hairline Surfaces & Navigation Normalization */
-.nh-grid-surface {
-  background-color: transparent;
-}
+.nh-grid-surface { background-color: transparent; }
 .nh-panel {
-  background-color: rgba(248, 247, 243, 0.86);
+  background-color: var(--bg-elevated);
   border: 0.5px solid var(--hairline-strong);
   color: var(--ink-primary);
 }
 .nh-panel-muted {
-  background-color: var(--bg-desk);
+  background-color: var(--bg-console);
   border: 0.5px solid var(--hairline);
   color: var(--ink-primary);
 }
 
 html #root .one-ai-center {
-  --i2-bg: #F4F3EE;
-  --i2-surface: #F8F7F3;
-  --i2-surface-elevated: #EAE8E1;
-  --i2-fill-secondary: #EAE8E1;
-  --i2-fill-tertiary: #E2DFD6;
-  --i2-border: rgba(20, 20, 19, 0.09);
-  --i2-border-strong: rgba(20, 20, 19, 0.22);
-  --i2-text: #141413;
-  --i2-text-secondary: #5E5C56;
-  --i2-text-tertiary: #9B988F;
-  --i2-brand: #141413;
-  --i2-brand-soft: rgba(20, 20, 19, 0.06);
-  --i2-gray-900: #141413;
-  --i2-gray-800: #5E5C56;
-  --i2-glass-bg: rgba(244, 243, 238, 0.94);
-  --i2-glass-bg-strong: rgba(244, 243, 238, 0.98);
   background-color: transparent;
   color: var(--ink-primary);
 }
-
 .one-ai-center .i2-glass,
 .one-ai-center .i2-glass-strong {
-  background: rgba(244, 243, 238, 0.95) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background: var(--i2-glass-bg) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
   box-shadow: none !important;
   border-color: var(--hairline) !important;
 }
-
-.one-ai-center .one-composer-field {
-  line-height: 24px;
-}
+.one-ai-center .one-composer-field { line-height: 24px; }
 
 html:not(.one-reader-active) .eo-glass,
 html:not(.one-reader-active) .eo-glass-strong,
 html:not(.one-reader-active) .one-surface,
 html:not(.one-reader-active) .one-surface-elevated,
 html:not(.one-reader-active) .one-surface-subtle {
-  background: rgba(248, 247, 243, 0.9) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background: var(--bg-elevated) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
   box-shadow: none !important;
   border: 0.5px solid var(--hairline-strong) !important;
-  border-radius: 2px !important;
 }
 
 html:not(.one-reader-active) .one-topbar {
-  background: linear-gradient(
-    to bottom,
-    rgba(244, 243, 238, 0.97) 0%,
-    rgba(244, 243, 238, 0.88) 78%,
-    rgba(244, 243, 238, 0.72) 100%
-  ) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
+  background: rgba(var(--bg-paper-rgb), 0.88) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
   box-shadow: none !important;
   border-bottom: 0.5px solid var(--hairline) !important;
 }
 
 html:not(.one-reader-active) .one-neural-rail {
-  background-color: rgba(244, 243, 238, 0.92) !important;
+  background-color: var(--bg-desk) !important;
   border-right: 0.5px solid var(--hairline) !important;
 }
 
-/* Digital Library Atelier cotton-paper aesthetic normalization (ZERO layout/grid changes) */
-html.one-library-active:not(.one-reader-active) [class*="bg-white"],
-html.one-library-active:not(.one-reader-active) [class*="bg-[#ffffff]"],
-html.one-library-active:not(.one-reader-active) [class*="bg-[#fbfbfd]"],
-html.one-library-active:not(.one-reader-active) [class*="bg-[#f5f5f7]"],
-html.one-library-active:not(.one-reader-active) [class*="bg-slate-50"],
-html.one-library-active:not(.one-reader-active) [class*="bg-stone-50"] {
-  background-color: #F4F3EE;
+/* ============================================================================
+   NOIR ATELIER HARMONIZATION GUARD
+   Prevents legacy hardcoded light/white/blue utility classes in deep sub-views
+   from breaking the Warm Obsidian or Warm Parchment sanctuary (excludes active
+   Library Reader, which keeps its own 6 museum themes).
+   ============================================================================ */
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#FAF9F5"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#F8F7F3"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#FCFBF8"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#F4F3EE"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#EFECE4"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#F6F4EE"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#F7F7F8"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#fbfbfd"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#f5f5f7"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-white"]:not([class*="bg-white/"]),
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-slate-50"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-stone-50"] {
+  background-color: var(--bg-elevated) !important;
 }
-html.one-library-active:not(.one-reader-active) [class*="bg-slate-100"],
-html.one-library-active:not(.one-reader-active) [class*="bg-stone-100"],
-html.one-library-active:not(.one-reader-active) [class*="bg-[#efeff2]"] {
-  background-color: #EAE8E1;
+
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#EAE8E1"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#EFECE6"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#E7E4DC"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#E2DFD6"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#F1EFE9"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-slate-100"],
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-stone-100"] {
+  background-color: var(--bg-console) !important;
 }
+
+html:not(.one-parchment):not(.one-reader-active) [class*="text-[#141413]"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-[#1D1D1F]"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-slate-900"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-slate-800"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-stone-900"] {
+  color: var(--ink-primary) !important;
+}
+
+html:not(.one-parchment):not(.one-reader-active) [class*="text-[#5E5C56]"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-slate-600"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-slate-500"],
+html:not(.one-parchment):not(.one-reader-active) [class*="text-stone-600"] {
+  color: var(--ink-stone) !important;
+}
+
+html:not(.one-parchment):not(.one-reader-active) [class*="border-[#141413]"],
+html:not(.one-parchment):not(.one-reader-active) [class*="border-slate-"],
+html:not(.one-parchment):not(.one-reader-active) [class*="border-stone-"],
+html:not(.one-parchment):not(.one-reader-active) [class*="border-zinc-"] {
+  border-color: var(--hairline-strong) !important;
+}
+
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#141413]"]:not([class*="bg-[#141413]/"]),
+html:not(.one-parchment):not(.one-reader-active) [class*="bg-[#26292E]"] {
+  background-color: var(--accent-brass) !important;
+  color: #0C0B0A !important;
+}
+
+/* Global anti-blue & anti-AI-slop enforcement across the entire site */
+html:not(.one-reader-active) [class*="bg-blue-"],
+html:not(.one-reader-active) [class*="bg-sky-"],
+html:not(.one-reader-active) [class*="bg-indigo-"],
+html:not(.one-reader-active) [class*="bg-violet-"],
+html:not(.one-reader-active) [class*="bg-purple-"],
+html:not(.one-reader-active) .bg-\[\#0071e3\],
+html:not(.one-reader-active) .bg-\[\#2563EB\],
+html:not(.one-reader-active) .bg-\[\#1D4ED8\] {
+  background-color: var(--accent-brass-soft) !important;
+  color: var(--accent-brass) !important;
+}
+html:not(.one-reader-active) .bg-blue-600,
+html:not(.one-reader-active) .bg-sky-600,
+html:not(.one-reader-active) .bg-indigo-600,
+html:not(.one-reader-active) .bg-\[\#0071e3\],
+html:not(.one-reader-active) .bg-\[\#2563EB\],
+html:not(.one-reader-active) .bg-\[\#1D4ED8\] {
+  background-color: var(--accent-brass) !important;
+  color: var(--i2-on-brand) !important;
+}
+html:not(.one-reader-active) [class*="text-blue-"],
+html:not(.one-reader-active) [class*="text-sky-"],
+html:not(.one-reader-active) [class*="text-indigo-"],
+html:not(.one-reader-active) [class*="text-violet-"],
+html:not(.one-reader-active) [class*="text-purple-"],
+html:not(.one-reader-active) .text-\[\#2563EB\] {
+  color: var(--accent-brass) !important;
+}
+html:not(.one-reader-active) [class*="border-blue-"],
+html:not(.one-reader-active) [class*="border-sky-"],
+html:not(.one-reader-active) [class*="border-indigo-"],
+html:not(.one-reader-active) [class*="border-violet-"],
+html:not(.one-reader-active) [class*="border-purple-"] {
+  border-color: rgba(201, 164, 107, 0.28) !important;
+}
+
+/* Digital Library editorial headings */
 html.one-library-active:not(.one-reader-active) h1,
 html.one-library-active:not(.one-reader-active) h2,
 html.one-library-active:not(.one-reader-active) h3 {
   font-family: "Noto Serif SC", "Cormorant Garamond", "Songti SC", Georgia, serif;
-  color: #141413;
-}
-html.one-library-active:not(.one-reader-active) [class*="border-slate-"],
-html.one-library-active:not(.one-reader-active) [class*="border-stone-"],
-html.one-library-active:not(.one-reader-active) [class*="border-zinc-"] {
-  border-color: rgba(20, 20, 19, 0.10);
-}
-html.one-library-active:not(.one-reader-active) [class*="text-blue-"],
-html.one-library-active:not(.one-reader-active) [class*="text-sky-"],
-html.one-library-active:not(.one-reader-active) [class*="text-indigo-"] {
-  color: #B83227;
-}
-html.one-library-active:not(.one-reader-active) [class*="bg-blue-6"],
-html.one-library-active:not(.one-reader-active) [class*="bg-sky-6"],
-html.one-library-active:not(.one-reader-active) [class*="bg-[#0071e3]"] {
-  background-color: #141413;
-  color: #F4F3EE;
+  color: var(--ink-primary);
 }
 
-/* Site-wide secondary subpanel harmonization (never touches active Library book reader) */
-html:not(.one-reader-active) .bg-\[\#0071e3\],
-html:not(.one-reader-active) .bg-\[\#2563EB\],
-html:not(.one-reader-active) .bg-\[\#1D4ED8\],
-html:not(.one-reader-active) .bg-sky-600,
-html:not(.one-reader-active) .bg-blue-600 {
-  background-color: #141413 !important;
-  color: #F4F3EE !important;
-}
-html:not(.one-reader-active) .text-sky-600,
-html:not(.one-reader-active) .text-blue-600,
-html:not(.one-reader-active) .text-\[\#2563EB\] {
-  color: #141413 !important;
-}
-html:not(.one-reader-active) .bg-sky-50,
-html:not(.one-reader-active) .bg-blue-50 {
-  background-color: #EAE8E1 !important;
-}
-html:not(.one-reader-active) .border-sky-200,
-html:not(.one-reader-active) .border-sky-300,
-html:not(.one-reader-active) .border-blue-200 {
-  border-color: rgba(20, 20, 19, 0.16) !important;
-}
-
-/* Crisp focus & subtle archival paper shadow for floating popovers */
+/* Crisp floating popovers */
 .atelier-popover {
-  background-color: rgba(248, 247, 243, 0.97);
+  background-color: var(--bg-elevated);
   border: 0.5px solid var(--hairline-strong);
-  box-shadow: 0 14px 36px rgba(20, 20, 19, 0.08);
-  backdrop-filter: blur(12px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.42);
+  backdrop-filter: blur(18px);
+}
+html.one-parchment .atelier-popover {
+  box-shadow: 0 16px 40px rgba(27, 24, 20, 0.12);
 }
 
 .one-row {
@@ -3595,7 +3709,7 @@ html:not(.one-reader-active) .border-blue-200 {
 }
 
 .one-btn, .one-btn-primary, .one-btn-secondary, .one-btn-ghost {
-  border-radius: 2px !important;
+  border-radius: 4px !important;
   box-shadow: none !important;
 }
 
@@ -3608,24 +3722,20 @@ html:not(.one-reader-active) .border-blue-200 {
 }
 
 .qi-card {
-  background-color: rgba(248, 247, 243, 0.85);
+  background-color: var(--bg-elevated);
   border: 0.5px solid var(--hairline-strong);
   color: var(--ink-primary);
 }
 
 .qi-surface-warm {
-  background-color: var(--bg-desk);
+  background-color: var(--bg-console);
   border: 0.5px solid var(--hairline);
   color: var(--ink-primary);
 }
 
-.qi-tabular {
-  font-variant-numeric: tabular-nums;
-}
+.qi-tabular { font-variant-numeric: tabular-nums; }
 
-[dir="rtl"] .qi-flip-rtl {
-  transform: scaleX(-1);
-}
+[dir="rtl"] .qi-flip-rtl { transform: scaleX(-1); }
 
 @keyframes nh-signal-flow {
   from { stroke-dashoffset: 36; }
@@ -3637,41 +3747,223 @@ html:not(.one-reader-active) .border-blue-200 {
 }
 
 button { -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 1px solid #141413; outline-offset: 2px; }
+:focus-visible { outline: 1px solid var(--accent-brass); outline-offset: 2px; }
 input, textarea, select { font-size: 16px; }
 [dir="rtl"] { line-height: 1.9; }
 .qh-sealmark { display: none !important; }
 
-/* Home canvas owns its own bottom pond sanctuary; avoid legacy 1.5rem main bottom padding overflow */
-html:not(.pink-theme) main.one-home-main {
-  padding-bottom: 0 !important;
-}
+html:not(.pink-theme) main.one-home-main { padding-bottom: 0 !important; }
 
 /* Slim archival scrollbars */
-html:not(.one-reader-active) ::-webkit-scrollbar { width: 3px; height: 3px; }
+html:not(.one-reader-active) ::-webkit-scrollbar { width: 4px; height: 4px; }
 html:not(.one-reader-active) ::-webkit-scrollbar-track { background: transparent; }
-html:not(.one-reader-active) ::-webkit-scrollbar-thumb { background: rgba(20, 20, 19, 0.18); }
+html:not(.one-reader-active) ::-webkit-scrollbar-thumb { background: rgba(201, 164, 107, 0.24); border-radius: 999px; }
 
-/* Gentle museum-monograph ink reveal animation for AI Center blocks (no harsh wall-of-text slamming) */
+/* Gentle monograph ink reveal animation */
 @keyframes atelier-ink-reveal-kf {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .atelier-ink-reveal {
   animation: atelier-ink-reveal-kf 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* ============================================================================
+   ONE · QUANTUM FUTURISTIC INTERACTION & ATMOSPHERIC ENGINE
+   Deep Void Obsidian × Liquid Champagne Gold × Volumetric Specular Physics
+   Zero generic blue-white · Every hover & click responds like a precision instrument
+   ============================================================================ */
+@property --q-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes oneQuantumBeamSpin {
+  0% { --q-angle: 0deg; }
+  100% { --q-angle: 360deg; }
+}
+
+@keyframes oneQuantumPulseRing {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2);
+    opacity: 0.78;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.8);
+    opacity: 0;
+  }
+}
+
+@keyframes oneQuantumHorizonBreath {
+  0%, 100% { opacity: 0.72; transform: translateX(-50%) scaleX(1); }
+  50% { opacity: 1; transform: translateX(-50%) scaleX(1.06); }
+}
+
+@keyframes oneQuantumScanline {
+  0% { transform: translateY(-100%); opacity: 0; }
+  20% { opacity: 0.45; }
+  80% { opacity: 0.45; }
+  100% { transform: translateY(420%); opacity: 0; }
+}
+
+/* Atmospheric Architectural Grid + Volumetric Gold Horizon (Noir default) */
+html:not(.one-parchment):not(.one-reader-active) .one-quantum-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+html:not(.one-parchment):not(.one-reader-active) .one-quantum-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(201, 164, 107, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(201, 164, 107, 0.045) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 76% 62% at 50% 24%, #000 18%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse 76% 62% at 50% 24%, #000 18%, transparent 82%);
+}
+
+html:not(.one-parchment):not(.one-reader-active) .one-quantum-horizon {
+  position: absolute;
+  top: -160px;
+  left: 50%;
+  width: min(980px, 110vw);
+  height: 360px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(212, 175, 106, 0.14) 0%,
+    rgba(200, 75, 49, 0.05) 42%,
+    transparent 74%
+  );
+  filter: blur(42px);
+  animation: oneQuantumHorizonBreath 9s ease-in-out infinite;
+}
+
+html:not(.one-parchment):not(.one-reader-active) .one-quantum-ambient-cursor {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    460px circle at var(--q-mouse-x, 50%) var(--q-mouse-y, 30%),
+    rgba(212, 175, 106, 0.055),
+    transparent 68%
+  );
+}
+
+html.one-parchment .one-quantum-backdrop,
+html.one-reader-active .one-quantum-backdrop {
+  display: none;
+}
+
+/* Specular Cursor-Tracked Interactive Card / Row */
+.one-quantum-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.24s ease, box-shadow 0.24s ease, background-color 0.2s ease;
+}
+
+.one-quantum-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    280px circle at var(--q-sx, 50%) var(--q-sy, 50%),
+    rgba(212, 175, 106, 0.13),
+    transparent 68%
+  );
+  transition: opacity 0.25s ease;
+}
+
+.one-quantum-card:hover::before,
+.one-quantum-card[data-q-hover="1"]::before {
+  opacity: 1;
+}
+
+.one-quantum-card:active {
+  transform: scale(0.988);
+}
+
+/* Orbital Liquid Champagne-Gold Border Beam for Hero Omnibar & AI Composer */
+.one-quantum-beam {
+  position: relative;
+  isolation: isolate;
+}
+
+html:not(.one-parchment) .one-quantum-beam::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--q-angle),
+    transparent 0deg,
+    transparent 230deg,
+    rgba(212, 175, 106, 0.65) 295deg,
+    rgba(244, 232, 206, 0.92) 320deg,
+    rgba(200, 75, 49, 0.48) 342deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.42;
+  transition: opacity 0.3s ease;
+  animation: oneQuantumBeamSpin 7.5s linear infinite;
+}
+
+html:not(.one-parchment) .one-quantum-beam:hover::before,
+html:not(.one-parchment) .one-quantum-beam:focus-within::before {
+  opacity: 0.96;
+}
+
+/* Precision Micro-Tactile Press Physics Across All Interactive Controls */
+html:not(.one-reader-active) button:not(:disabled) {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.2s ease, opacity 0.18s ease;
+}
+
+html:not(.one-reader-active) button:not(:disabled):active {
+  transform: scale(0.978);
+}
+
+/* Crisp Gold Impulse Shockwave Ring on Click */
+.one-quantum-pulse {
+  position: fixed;
+  z-index: 9999;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(212, 175, 106, 0.72);
+  box-shadow: 0 0 18px rgba(212, 175, 106, 0.28);
+  pointer-events: none;
+  animation: oneQuantumPulseRing 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Metallic Champagne Text Shimmer for Monumental Optical Clock */
+html:not(.one-parchment) .one-metallic-numerals {
+  background: linear-gradient(180deg, #FBF8F1 0%, #E7DCC8 58%, #BFA16F 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 6px 26px rgba(201, 164, 107, 0.14));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .atelier-ink-reveal,
   .nh-signal-line-active,
-  .atelier-vermilion-dot.is-active {
+  .atelier-vermilion-dot.is-active,
+  .one-quantum-horizon,
+  .one-quantum-beam::before,
+  .one-quantum-pulse {
     animation: none !important;
   }
   * {

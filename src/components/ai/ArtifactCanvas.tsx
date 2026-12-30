@@ -17,7 +17,6 @@ import {
   RotateCcw,
   RotateCw,
   Smartphone,
-  Sparkles,
   Tablet,
   Terminal,
   Wrench,
@@ -165,8 +164,8 @@ function buildReactPreviewDoc(rawCode: string): string {
 <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #F4F3EE; color: #141413; font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; min-height: 100%; }
-  #__err { display:none; margin:16px; padding:12px 14px; border:1px solid rgba(184,50,39,0.35); background:rgba(184,50,39,0.06); color:#B83227; font-family:ui-monospace,monospace; font-size:12px; white-space:pre-wrap; }
+  html, body { margin: 0; padding: 0; background: #0C0B0A; color: #F0EAE0; font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; min-height: 100%; }
+  #__err { display:none; margin:16px; padding:12px 14px; border:1px solid rgba(200,75,49,0.4); background:rgba(200,75,49,0.12); color:#E68A73; font-family:ui-monospace,monospace; font-size:12px; white-space:pre-wrap; }
 </style>
 ${RUNTIME_BRIDGE_SCRIPT}
 </head>
@@ -214,10 +213,10 @@ function buildMermaidPreviewDoc(rawCode: string): string {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
-  html, body { margin:0; padding:24px; background:#F4F3EE; color:#141413; font-family:"Plus Jakarta Sans",-apple-system,"PingFang SC",sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; }
+  html, body { margin:0; padding:24px; background:#0C0B0A; color:#F0EAE0; font-family:"Plus Jakarta Sans",-apple-system,"PingFang SC",sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; }
   #diagram { max-width:100%; overflow:auto; }
   #diagram svg { max-width:100%; height:auto; }
-  #err { display:none; padding:12px 14px; border:1px solid rgba(184,50,39,0.35); background:rgba(184,50,39,0.06); color:#B83227; font-family:ui-monospace,monospace; font-size:12px; white-space:pre-wrap; }
+  #err { display:none; padding:12px 14px; border:1px solid rgba(200,75,49,0.4); background:rgba(200,75,49,0.12); color:#E68A73; font-family:ui-monospace,monospace; font-size:12px; white-space:pre-wrap; }
 </style>
 ${RUNTIME_BRIDGE_SCRIPT}
 </head>
@@ -230,17 +229,17 @@ ${RUNTIME_BRIDGE_SCRIPT}
     startOnLoad: false,
     theme: 'base',
     themeVariables: {
-      primaryColor: '#EAE8E1',
-      primaryTextColor: '#141413',
-      primaryBorderColor: '#141413',
-      lineColor: '#5E5C56',
-      secondaryColor: '#F8F7F3',
-      tertiaryColor: '#F4F3EE',
-      background: '#F4F3EE',
-      mainBkg: '#F8F7F3',
-      nodeBorder: '#141413',
-      clusterBkg: '#EAE8E1',
-      clusterBorder: 'rgba(20,20,19,0.28)',
+      primaryColor: '#1B1815',
+      primaryTextColor: '#F0EAE0',
+      primaryBorderColor: '#C9A46B',
+      lineColor: '#A1988C',
+      secondaryColor: '#141210',
+      tertiaryColor: '#0C0B0A',
+      background: '#0C0B0A',
+      mainBkg: '#141210',
+      nodeBorder: '#C9A46B',
+      clusterBkg: '#1B1815',
+      clusterBorder: 'rgba(201,164,107,0.35)',
       fontFamily: '"Plus Jakarta Sans","PingFang SC",sans-serif'
     }
   });
@@ -266,12 +265,12 @@ function buildJsSandboxDoc(rawCode: string): string {
 <head>
 <meta charset="utf-8" />
 <style>
-  html, body { margin:0; padding:20px; background:#F4F3EE; color:#141413; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; line-height:1.65; }
-  .hd { font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#9B988F; border-bottom:1px solid rgba(20,20,19,0.12); padding-bottom:8px; margin-bottom:14px; }
-  .line { padding:4px 0; border-bottom:1px solid rgba(20,20,19,0.06); white-space:pre-wrap; word-break:break-word; }
-  .warn { color:#8C6D3F; }
-  .err { color:#B83227; }
-  .empty { color:#9B988F; font-style:italic; }
+  html, body { margin:0; padding:20px; background:#0C0B0A; color:#F0EAE0; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:13px; line-height:1.65; }
+  .hd { font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#A1988C; border-bottom:1px solid rgba(240,234,224,0.12); padding-bottom:8px; margin-bottom:14px; }
+  .line { padding:4px 0; border-bottom:1px solid rgba(240,234,224,0.06); white-space:pre-wrap; word-break:break-word; }
+  .warn { color:#C9A46B; }
+  .err { color:#C84B31; }
+  .empty { color:#6D665D; font-style:italic; }
 </style>
 ${RUNTIME_BRIDGE_SCRIPT}
 </head>
@@ -317,7 +316,7 @@ function buildCssPreviewDoc(rawCss: string): string {
 <head>
 <meta charset="utf-8" />
 <style>
-  body { margin:0; padding:28px; background:#F4F3EE; color:#141413; font-family:"Plus Jakarta Sans",-apple-system,"PingFang SC",sans-serif; }
+  body { margin:0; padding:28px; background:#0C0B0A; color:#F0EAE0; font-family:"Plus Jakarta Sans",-apple-system,"PingFang SC",sans-serif; }
   .stage { max-width:560px; margin:0 auto; display:grid; gap:16px; }
   ${rawCss}
 </style>
@@ -348,7 +347,7 @@ function buildPreviewSrcDoc(artifact: ArtifactItem, code: string): string {
 <head>
 <meta charset="utf-8" />
 <style>
-  html,body { margin:0; padding:24px; background:#F4F3EE; display:flex; align-items:center; justify-content:center; min-height:100vh; box-sizing:border-box; }
+  html,body { margin:0; padding:24px; background:#0C0B0A; display:flex; align-items:center; justify-content:center; min-height:100vh; box-sizing:border-box; }
   svg { max-width:100%; max-height:86vh; height:auto; }
 </style>
 ${RUNTIME_BRIDGE_SCRIPT}
@@ -370,7 +369,7 @@ ${RUNTIME_BRIDGE_SCRIPT}
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 20px; font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #141413; background: #F4F3EE; }
+  body { margin: 0; padding: 20px; font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; color: #F0EAE0; background: #0C0B0A; }
 </style>
 ${RUNTIME_BRIDGE_SCRIPT}
 </head>
@@ -429,10 +428,10 @@ function markdownToStandaloneHtml(title: string, md: string): string {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${escapeHtml(title)}</title>
 <style>
-  body { max-width: 780px; margin: 48px auto; padding: 0 24px; font-family: "Noto Serif SC", Georgia, serif; line-height: 1.85; color: #141413; background: #F4F3EE; }
-  h1, h2, h3, h4 { color: #141413; font-weight: 500; margin-top: 1.5em; }
-  pre { background: #141413; color: #F4F3EE; padding: 14px 16px; overflow: auto; font-size: 13px; }
-  blockquote { border-left: 2px solid #B83227; margin: 16px 0; padding: 6px 14px; color: #5E5C56; }
+  body { max-width: 780px; margin: 48px auto; padding: 0 24px; font-family: "Noto Serif SC", Georgia, serif; line-height: 1.85; color: #F0EAE0; background: #0C0B0A; }
+  h1, h2, h3, h4 { color: #F0EAE0; font-weight: 500; margin-top: 1.5em; }
+  pre { background: #141210; color: #EDE7DC; padding: 14px 16px; overflow: auto; font-size: 13px; border: 1px solid rgba(240,234,224,0.12); }
+  blockquote { border-left: 2px solid #C9A46B; margin: 16px 0; padding: 6px 14px; color: #A1988C; }
 </style>
 </head>
 <body>${htmlParts.join('\n')}</body>
@@ -471,7 +470,7 @@ function renderArtifactInline(line: string, keyPrefix: string): React.ReactNode[
       tokens.push(
         <code
           key={k}
-          className="rounded border border-[var(--hairline)] bg-[#EAE8E1]/75 px-1.5 py-0.5 font-mono text-[0.86em] text-[var(--ink-primary)]"
+          className="rounded border border-[var(--hairline)] bg-[var(--bg-console)] px-1.5 py-0.5 font-mono text-[0.86em] text-[var(--ink-primary)]"
         >
           {inlineCode.slice(1, -1)}
         </code>
@@ -508,7 +507,7 @@ function renderArtifactInline(line: string, keyPrefix: string): React.ReactNode[
           href={linkUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-baseline gap-0.5 font-medium text-[#B83B2A] underline decoration-[#B83B2A]/40 underline-offset-2 hover:decoration-[#B83B2A]"
+          className="inline-flex items-baseline gap-0.5 font-medium text-[var(--accent-brass)] underline decoration-[var(--accent-brass)]/40 underline-offset-2 hover:decoration-[var(--accent-brass)]"
         >
           <span>{linkLabel}</span>
           <ExternalLink className="inline h-3 w-3 shrink-0 translate-y-[1px] opacity-70" />
@@ -521,7 +520,7 @@ function renderArtifactInline(line: string, keyPrefix: string): React.ReactNode[
           href={bareUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="break-all text-[#B83B2A] underline decoration-[#B83B2A]/40 underline-offset-2 hover:decoration-[#B83B2A]"
+          className="break-all text-[var(--accent-brass)] underline decoration-[var(--accent-brass)]/40 underline-offset-2 hover:decoration-[var(--accent-brass)]"
         >
           {bareUrl}
         </a>
@@ -611,7 +610,7 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
         nodes.push(
           <div
             key={`m-${chunkIdx}-${i}`}
-            className="my-3 overflow-x-auto rounded-xl border border-[var(--hairline)] bg-[#F8F7F3] px-4 py-3 text-center font-serif italic text-[16px] text-[var(--ink-primary)]"
+            className="my-3 overflow-x-auto rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] px-4 py-3 text-center font-serif italic text-[16px] text-[var(--ink-primary)]"
           >
             {renderLatexInlineNodes(expr, `am-${chunkIdx}-${i}`)}
           </div>
@@ -638,10 +637,10 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
         nodes.push(
           <div
             key={`tbl-${chunkIdx}-${i}`}
-            className="my-3 overflow-x-auto rounded-xl border border-[var(--hairline-strong)] bg-[#FAF9F5]"
+            className="my-3 overflow-x-auto rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]"
           >
             <table className="w-full border-collapse text-left text-[13px] leading-relaxed">
-              <thead className="border-b border-[var(--hairline)] bg-[#F2F0E8]">
+              <thead className="border-b border-[var(--hairline)] bg-[var(--bg-console)]">
                 <tr>
                   {headers.map((h, hIdx) => (
                     <th key={hIdx} className="px-3.5 py-2 font-medium text-[var(--ink-primary)] whitespace-nowrap">
@@ -652,7 +651,7 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
               </thead>
               <tbody className="divide-y divide-[var(--hairline)]">
                 {rows.map((row, rIdx) => (
-                  <tr key={rIdx} className="hover:bg-[#141413]/[0.02]">
+                  <tr key={rIdx} className="hover:bg-[var(--bg-console)]/60">
                     {headers.map((_, cIdx) => (
                       <td key={cIdx} className="px-3.5 py-2 text-[var(--ink-primary)]/90 align-top">
                         {renderArtifactInline(row[cIdx] || '', `atd-${chunkIdx}-${i}-${rIdx}-${cIdx}`)}
@@ -699,7 +698,7 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
         nodes.push(
           <blockquote
             key={`bq-${chunkIdx}-${i}`}
-            className="my-2.5 border-l-2 border-[var(--accent-vermilion)]/70 bg-[#EAE8E1]/45 px-3.5 py-2 text-[13.5px] text-[var(--ink-stone)]"
+            className="my-2.5 border-l-2 border-[var(--accent-brass)]/75 bg-[var(--bg-elevated)] px-3.5 py-2 text-[13.5px] text-[var(--ink-stone)]"
           >
             {quoteLines.map((ql, qi) => (
               <p key={qi} className={qi > 0 ? 'mt-1' : ''}>
@@ -722,7 +721,7 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
           <ul key={`ul-${chunkIdx}-${i}`} className="my-2 space-y-1.5 pl-1">
             {items.map((it, ii) => (
               <li key={ii} className="flex gap-2.5">
-                <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#B7926A]" />
+                <span className="mt-2.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent-brass)]" />
                 <span className="min-w-0 flex-1">{renderArtifactInline(it, `aul-${chunkIdx}-${i}-${ii}`)}</span>
               </li>
             ))}
@@ -742,7 +741,7 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
           <ol key={`ol-${chunkIdx}-${i}`} className="my-2 space-y-1.5 pl-0.5">
             {items.map((it, ii) => (
               <li key={ii} className="flex gap-2.5">
-                <span className="atelier-mono mt-[3px] shrink-0 text-[11px] text-[#B83B2A]">
+                <span className="atelier-mono mt-[3px] shrink-0 text-[11px] text-[var(--accent-brass)]">
                   {String(ii + 1).padStart(2, '0')}
                 </span>
                 <span className="min-w-0 flex-1">{renderArtifactInline(it, `aol-${chunkIdx}-${i}-${ii}`)}</span>
@@ -768,11 +767,11 @@ const MarkdownArtifactRenderer: React.FC<{ content: string }> = ({ content }) =>
     <div className="space-y-3 p-6 text-[14.5px] leading-[1.85] text-[var(--ink-primary)]">
       {blocks.map((seg, idx) =>
         seg.type === 'code' ? (
-          <div key={idx} className="my-3 overflow-hidden rounded-xl border border-[var(--hairline-strong)] bg-[#161615]">
-            <div className="border-b border-white/10 px-3.5 py-1.5 atelier-mono text-[10px] uppercase tracking-[0.12em] text-[#9B988F]">
+          <div key={idx} className="my-3 overflow-hidden rounded-[10px] border border-[var(--hairline-strong)] bg-[#141210]">
+            <div className="border-b border-[rgba(240,234,224,0.09)] bg-[#1B1815] px-3.5 py-1.5 atelier-mono text-[10px] uppercase tracking-[0.12em] text-[#A1988C]">
               {seg.lang || 'code'}
             </div>
-            <pre className="overflow-x-auto p-3.5 font-mono text-[12px] leading-[1.65] text-[#ECEAE3]">
+            <pre className="overflow-x-auto p-3.5 font-mono text-[12px] leading-[1.65] text-[#EDE7DC]">
               <code>{highlightCodeBody(seg.content, seg.lang || '')}</code>
             </pre>
           </div>
@@ -1067,15 +1066,15 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
     if (isFrameArtifact) {
       const frameBoxClass =
         viewport === 'mobile'
-          ? 'h-[680px] max-h-full w-[390px] max-w-full border border-[var(--hairline-strong)] bg-white shadow-[0_12px_32px_rgba(20,20,19,0.08)]'
+          ? 'h-[680px] max-h-full w-[390px] max-w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] shadow-[0_14px_38px_rgba(0,0,0,0.32)]'
           : viewport === 'tablet'
-            ? 'h-[760px] max-h-full w-[768px] max-w-full border border-[var(--hairline-strong)] bg-white shadow-[0_12px_32px_rgba(20,20,19,0.08)]'
-            : 'h-full min-h-[420px] w-full border-0 bg-[#F4F3EE]';
+            ? 'h-[760px] max-h-full w-[768px] max-w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] shadow-[0_14px_38px_rgba(0,0,0,0.32)]'
+            : 'h-full min-h-[420px] w-full border-0 bg-[var(--bg-paper)]';
 
       return (
         <div
           className={`h-full w-full overflow-auto ${
-            viewport !== 'desktop' ? 'flex items-start justify-center p-5 bg-[#EAE8E1]/65' : ''
+            viewport !== 'desktop' ? 'flex items-start justify-center p-5 bg-[var(--bg-console)]' : ''
           }`}
         >
           <iframe
@@ -1099,8 +1098,8 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   };
 
   const renderCodeEditor = () => (
-    <div className="flex h-full flex-col bg-[#161615] text-[#ECEAE3]">
-      <div className="flex items-center justify-between border-b border-white/10 px-3.5 py-1.5 text-[10.5px] text-[#9B988F]">
+    <div className="flex h-full flex-col bg-[#141210] text-[#EDE7DC]">
+      <div className="flex items-center justify-between border-b border-[rgba(240,234,224,0.09)] bg-[#1B1815] px-3.5 py-1.5 text-[10.5px] text-[#A1988C]">
         <span className="atelier-mono uppercase tracking-[0.1em]">
           {active.language || active.kind} · {draftCode.split('\n').length} {isZh ? '行' : 'lines'}
           {isModified ? (isZh ? ' · 已编辑（实时热预览）' : ' · Edited (Live)') : ''}
@@ -1112,7 +1111,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
               setDraftCode(active.content);
               setLiveCode(active.content);
             }}
-            className="inline-flex items-center gap-1 text-[#ECEAE3] hover:text-white cursor-pointer"
+            className="inline-flex items-center gap-1 text-[#C9A46B] hover:text-[#DFBE8A] cursor-pointer"
           >
             <RotateCcw className="h-3 w-3" />
             <span>{isZh ? '恢复原代码' : 'Reset'}</span>
@@ -1124,7 +1123,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
         onChange={(e) => setDraftCode(e.target.value)}
         spellCheck={false}
         aria-label={isZh ? '实时代码编辑器' : 'Live code editor'}
-        className="min-h-0 flex-1 w-full resize-none bg-transparent p-4 font-mono text-[12.5px] leading-[1.68] text-[#ECEAE3] focus:outline-none"
+        className="min-h-0 flex-1 w-full resize-none bg-transparent p-4 font-mono text-[12.5px] leading-[1.68] text-[#EDE7DC] focus:outline-none"
       />
     </div>
   );
@@ -1132,7 +1131,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   return (
     <div className="flex h-full flex-col bg-[var(--bg-paper)] text-[var(--ink-primary)]">
       {/* Archival Hairline Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[#F8F7F3] px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-elevated)] px-3.5 py-2.5">
         <div className="min-w-0 flex items-center gap-2.5">
           {active.isStreaming && <span className="atelier-vermilion-dot is-active" />}
           <div className="min-w-0">
@@ -1151,7 +1150,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setTab('preview')}
                 className={`inline-flex h-6 items-center gap-1 px-2 text-[11px] transition-colors cursor-pointer ${
                   effectiveTab === 'preview'
-                    ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)] font-medium'
+                    ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
                     : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -1163,7 +1162,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setTab('split')}
                 className={`hidden sm:inline-flex h-6 items-center gap-1 px-2 text-[11px] transition-colors cursor-pointer ${
                   effectiveTab === 'split'
-                    ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)] font-medium'
+                    ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
                     : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
                 title={isZh ? '左编右看' : 'Split view'}
@@ -1176,7 +1175,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setTab('code')}
                 className={`inline-flex h-6 items-center gap-1 px-2 text-[11px] transition-colors cursor-pointer ${
                   effectiveTab === 'code'
-                    ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)] font-medium'
+                    ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
                     : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -1193,7 +1192,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setViewport('desktop')}
                 className={`flex h-6 w-6 items-center justify-center transition-colors cursor-pointer ${
                   viewport === 'desktop'
-                    ? 'bg-[#EAE8E1] text-[var(--ink-primary)]'
+                    ? 'bg-[var(--bg-console)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
                 }`}
                 title={isZh ? '桌面视口' : 'Desktop'}
@@ -1205,7 +1204,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setViewport('tablet')}
                 className={`flex h-6 w-6 items-center justify-center transition-colors cursor-pointer ${
                   viewport === 'tablet'
-                    ? 'bg-[#EAE8E1] text-[var(--ink-primary)]'
+                    ? 'bg-[var(--bg-console)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
                 }`}
                 title={isZh ? '平板视口 (768px)' : 'Tablet (768px)'}
@@ -1217,7 +1216,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 onClick={() => setViewport('mobile')}
                 className={`flex h-6 w-6 items-center justify-center transition-colors cursor-pointer ${
                   viewport === 'mobile'
-                    ? 'bg-[#EAE8E1] text-[var(--ink-primary)]'
+                    ? 'bg-[var(--bg-console)] text-[var(--ink-primary)]'
                     : 'text-[var(--ink-archive)] hover:text-[var(--ink-primary)]'
                 }`}
                 title={isZh ? '手机视口 (390px)' : 'Mobile (390px)'}
@@ -1369,8 +1368,8 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                       title={`${isZh ? '版本' : 'Version'} v${snap.version} · ${snap.savedAt}${snap.label ? ` (${snap.label})` : ''}`}
                       className={`atelier-mono rounded px-1.5 py-0.5 transition-colors cursor-pointer ${
                         isCurrent
-                          ? 'bg-[var(--ink-primary)] text-[var(--bg-paper)] font-medium'
-                          : 'border border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)]'
+                          ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
+                          : 'border border-[var(--hairline)] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--ink-primary)]'
                       }`}
                     >
                       v{snap.version}
@@ -1396,7 +1395,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                       }));
                       setSelectedVersion(nextVer);
                     }}
-                    className="ml-0.5 rounded border border-[var(--hairline-strong)] px-1.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:bg-[#EAE8E1] cursor-pointer"
+                    className="ml-0.5 rounded border border-[var(--hairline-strong)] px-1.5 py-0.5 text-[10px] text-[var(--ink-primary)] hover:bg-[var(--bg-console)] cursor-pointer"
                     title={isZh ? '保存当前修改为新版本' : 'Save current edit as new version'}
                   >
                     + v{versions.length + 1}
@@ -1410,7 +1409,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
 
       {/* Streaming Throttle Indicator */}
       {activeIsStreaming && isFrameArtifact && (
-        <div className="flex items-center justify-between border-b border-[var(--hairline)] bg-[#F8F7F3] px-3.5 py-1 text-[10.5px] text-[var(--ink-stone)]">
+        <div className="flex items-center justify-between border-b border-[var(--hairline)] bg-[var(--bg-elevated)] px-3.5 py-1 text-[10.5px] text-[var(--ink-stone)]">
           <span className="inline-flex items-center gap-1.5">
             <span className="atelier-vermilion-dot is-active" />
             <span>
@@ -1438,7 +1437,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
 
       {/* Self-Healing Diagnosis Toast */}
       {healDiagnosis && (
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] bg-[#F8F7F3] px-3.5 py-1.5 text-[11px] text-[var(--ink-primary)]">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--hairline)] bg-[var(--bg-elevated)] px-3.5 py-1.5 text-[11px] text-[var(--ink-primary)]">
           <span className="truncate">{healDiagnosis}</span>
           <button
             type="button"
@@ -1452,7 +1451,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
 
       {/* Collapsible Runtime Console / Error Drawer */}
       {consoleOpen && isFrameArtifact && (
-        <div className="max-h-40 overflow-y-auto border-t border-[var(--hairline-strong)] bg-[#F8F7F3] px-3.5 py-2 text-[11.5px] font-mono">
+        <div className="max-h-40 overflow-y-auto border-t border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-[11.5px] font-mono">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--ink-archive)] uppercase tracking-[0.12em]">
             <span>{isZh ? '运行控制台' : 'RUNTIME CONSOLE'}</span>
             <div className="flex items-center gap-2">
@@ -1461,7 +1460,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                   type="button"
                   disabled={healing}
                   onClick={() => void handleSelfHeal()}
-                  className="inline-flex items-center gap-1 border border-[#B83B2A] bg-[#B83B2A] px-2 py-0.5 text-[10.5px] font-sans font-medium normal-case tracking-normal text-[#F4F3EE] hover:bg-[#9E3021] disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1 border border-[var(--accent-vermilion)] bg-[var(--accent-vermilion)] px-2 py-0.5 text-[10.5px] font-sans font-medium normal-case tracking-normal text-[var(--ink-primary)] hover:opacity-90 disabled:opacity-60 cursor-pointer"
                 >
                   <Wrench className={`h-3 w-3 ${healing ? 'animate-spin' : ''}`} />
                   <span>{healing ? (isZh ? '玄工正在热修复…' : 'Healing…') : isZh ? '玄工一键自愈修复' : 'Auto-Heal Code'}</span>
@@ -1487,7 +1486,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                     entry.level === 'error'
                       ? 'text-[var(--accent-vermilion)]'
                       : entry.level === 'warn'
-                        ? 'text-[#8C6D3F]'
+                        ? 'text-[var(--accent-brass)]'
                         : 'text-[var(--ink-primary)]'
                   }
                 >
@@ -1509,9 +1508,9 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             setIterateInput('');
             onIterateArtifact(q, active, draftCode);
           }}
-          className="flex shrink-0 items-center gap-2 border-t border-[var(--hairline-strong)] bg-[#F8F7F3] px-3 py-2"
+          className="flex shrink-0 items-center gap-2 border-t border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 py-2"
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#B83B2A]" />
+          <Code2 className="h-3.5 w-3.5 shrink-0 text-[var(--accent-brass)]" />
           <input
             type="text"
             value={iterateInput}
@@ -1528,7 +1527,7 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
             type="submit"
             disabled={!iterateInput.trim() || activeIsStreaming}
             aria-label={isZh ? '发送优化指令' : 'Send iteration instruction'}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#141413] text-[#F4F3EE] transition hover:bg-[#2B2A27] disabled:opacity-25 cursor-pointer"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--accent-brass)] text-[var(--i2-on-brand)] transition hover:bg-[var(--accent-brass-hover)] disabled:opacity-25 cursor-pointer"
           >
             <ArrowUp className="h-3.5 w-3.5" />
           </button>

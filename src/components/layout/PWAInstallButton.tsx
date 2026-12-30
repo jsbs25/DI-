@@ -87,9 +87,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={handleClick}
-          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-slate-700 dark:text-slate-200 hover:bg-sky-500/10 dark:hover:bg-sky-400/10"
+          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer"
         >
-          <IconComp className="h-4 w-4 text-sky-600 dark:text-sky-300" />
+          <IconComp className="h-4 w-4 text-[var(--accent-brass)]" />
           <span>{buttonLabel}</span>
         </button>
       ) : (
@@ -99,11 +99,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           title={buttonLabel}
           className={
             compact
-              ? 'inline-flex h-8 sm:h-9 items-center gap-1 rounded-xl border border-sky-500/30 dark:border-sky-300/25 bg-white/70 dark:bg-[#081326]/70  px-2 sm:px-2.5 text-[11px] font-medium text-slate-900 dark:text-sky-50  transition-colors hover:border-sky-500/60 dark:hover:border-sky-300/55 hover:bg-white/85 dark:hover:bg-[#0d1c36]/85 shrink-0'
-              : 'inline-flex items-center gap-2 rounded-xl border border-sky-300/30 bg-[#081326]/78  px-3.5 py-2 text-xs font-medium text-sky-50  transition-colors hover:border-sky-300/60 hover:bg-[#0d1d38]/85'
+              ? 'inline-flex h-8 sm:h-9 items-center gap-1 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2 sm:px-2.5 text-[11px] font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] shrink-0 cursor-pointer'
+              : 'inline-flex items-center gap-2 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer'
           }
         >
-          <IconComp className="h-3.5 w-3.5 text-sky-600 dark:text-sky-300 shrink-0" />
+          <IconComp className="h-3.5 w-3.5 text-[var(--accent-brass)] shrink-0" />
           <span className={compact ? 'hidden sm:inline whitespace-nowrap' : 'whitespace-nowrap'}>{buttonLabel}</span>
         </button>
       )}
@@ -145,8 +145,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
 
             {isInIframe && (
-              <div className="mt-4 rounded-xl border border-sky-400/35 bg-sky-500/12 p-3.5 text-xs leading-relaxed text-sky-100 space-y-2.5">
-                <p className="font-semibold text-sky-200">
+              <div className="mt-4 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] p-3.5 text-xs leading-relaxed text-[var(--ink-primary)] space-y-2.5">
+                <p className="font-semibold text-[var(--accent-brass)]">
                   {L(
                     '当前处于预览窗口内，手机无法直接从嵌套窗口添加到桌面：',
                     'Browser security prevents installing from inside a preview frame:'
@@ -157,7 +157,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     href={currentUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--i2-brand)] px-3 py-1.5 font-semibold text-[var(--i2-on-brand)] hover:brightness-110"
+                    className="inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-3 py-1.5 font-semibold text-[var(--i2-on-brand)] hover:brightness-110"
                   >
                     <ExternalLink className="h-3.5 w-3.5" />
                     <span>{L('在新窗口打开后再安装', 'Open standalone tab to install')}</span>
@@ -165,20 +165,20 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   <button
                     type="button"
                     onClick={() => void handleCopyUrl()}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-300/25 bg-white/10 px-3 py-1.5 text-white hover:bg-white/15"
+                    className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-[var(--ink-primary)] hover:border-[var(--accent-brass)]"
                   >
-                    {copiedUrl ? <Check className="h-3.5 w-3.5 text-sky-300" /> : <Copy className="h-3.5 w-3.5" />}
+                    {copiedUrl ? <Check className="h-3.5 w-3.5 text-[var(--accent-brass)]" /> : <Copy className="h-3.5 w-3.5" />}
                     <span>{copiedUrl ? L('已复制链接', 'Copied') : L('复制网址', 'Copy URL')}</span>
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="mt-4 space-y-3 rounded-xl border border-sky-300/15 bg-white/[0.04] p-4 text-xs leading-relaxed text-slate-300">
+            <div className="mt-4 space-y-3 rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4 text-xs leading-relaxed text-[var(--ink-stone)]">
               {isInAppBrowser ? (
                 <>
                   <div className="flex items-start gap-2.5">
-                    <MoreVertical className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+                    <MoreVertical className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '1. 微信 / QQ 内置浏览器不支持添加到主屏幕：请点击右上角「···」菜单，选择「在默认浏览器中打开」（iPhone 用 Safari，安卓用 Chrome / 系统浏览器）。',
@@ -187,7 +187,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '2. 在系统浏览器打开后，点击本按钮或浏览器菜单中的「添加到主屏幕」即可。',
@@ -199,8 +199,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               ) : isIOS ? (
                 <>
                   {!isIOSSafari && (
-                    <div className="flex items-start gap-2.5 rounded-lg bg-sky-500/10 p-2.5 text-sky-200 border border-sky-400/20">
-                      <ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                    <div className="flex items-start gap-2.5 rounded-[6px] bg-[var(--accent-brass-soft)] p-2.5 text-[var(--ink-primary)] border border-[var(--hairline-strong)]">
+                      <ExternalLink className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                       <span>
                         {L(
                           '提示：iPhone / iPad 若非 Safari 浏览器可能隐藏「添加到主屏幕」，建议复制链接在 Safari 中打开后添加（iOS 16.4+ 的 Chrome/Edge 也支持共享菜单添加）。',
@@ -210,7 +210,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </div>
                   )}
                   <div className="flex items-start gap-2.5">
-                    <Share className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                    <Share className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '1. 点击 Safari 底部（或顶部）工具栏的「共享」按钮。',
@@ -219,7 +219,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '2. 在弹出面板中向下滑动，点击「添加到主屏幕」，再点右上角「添加」即可像原生 App 一样独立全屏启动。',
@@ -234,13 +234,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleClick()}
-                      className="w-full rounded-xl bg-[var(--i2-brand)] py-2.5 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
+                      className="w-full rounded-[6px] bg-[var(--accent-brass)] py-2.5 text-xs font-semibold text-[var(--i2-on-brand)] hover:brightness-110 cursor-pointer"
                     >
                       {L('一键安装到安卓桌面（独立全屏）', 'Install Now')}
                     </button>
                   )}
                   <div className="flex items-start gap-2.5">
-                    <MoreVertical className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                    <MoreVertical className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '1. 推荐使用国内可直接下载的 Microsoft Edge、夸克或手机自带浏览器（华为/小米/OPPO/vivo）打开本页。',
@@ -249,7 +249,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-blue-300" />
+                    <PlusSquare className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '2. 点击菜单「⋮」或「≡」→ 选择「安装应用」或「添加到主屏幕」，即可生成独立图标全屏运行，无需每次输入网址。',
@@ -258,7 +258,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     </span>
                   </div>
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {L(
                         '3. 若华为/小米/OPPO 手机拦截桌面图标，请在系统设置 → 权限管理中允许该浏览器「创建桌面快捷方式」。需要独立 .apk 安装包时，可用仓库内置 GitHub Actions 一键生成。',
@@ -270,7 +270,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               ) : (
                 <>
                   <div className="flex items-start gap-2.5">
-                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-sky-300" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
                     <span>
                       {isMacSafari
                         ? L(

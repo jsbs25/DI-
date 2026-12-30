@@ -121,24 +121,24 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#090A0D] text-[#F5F5F7] flex flex-col justify-between select-none overflow-hidden"
+      className="fixed inset-0 z-50 bg-[#0C0B0A] text-[#F0EAE0] flex flex-col justify-between select-none overflow-hidden"
       role="dialog"
       aria-modal="true"
       aria-label="沉浸同声传译模式"
     >
       {/* Top Faint Bidirectional Observation Micro-Strip */}
-      <header className="px-5 sm:px-10 py-4 flex items-center justify-between gap-4 text-[11px] text-white/45 hover:text-white/85 transition-opacity">
+      <header className="px-5 sm:px-10 py-4 flex items-center justify-between gap-4 text-[11px] text-[#A1988C] hover:text-[#F0EAE0] transition-opacity">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="font-medium text-white/75">
-            {findLangLabel(sourceLang)} ↔ {findLangLabel(targetLang)}
+          <span className="font-medium text-[#F0EAE0]/85">
+            {findLangLabel(sourceLang)} ⇄ {findLangLabel(targetLang)}
           </span>
           <span aria-hidden="true">·</span>
-          <span className="font-mono tabular-nums">
+          <span className="atelier-mono tabular-nums">
             {isRecording ? (isPaused ? '已暂停' : formatMmSs(elapsedSec * 1000)) : '待命'}
           </span>
         </div>
 
-        <div className="hidden md:flex items-center gap-2 font-mono text-[10.5px] tracking-wide text-white/40 truncate">
+        <div className="hidden md:flex items-center gap-2 atelier-mono text-[10.5px] tracking-wide text-[#6D665D] truncate">
           <span>L1 {telemetry.l1.detail}</span>
           <span aria-hidden="true">·</span>
           <span>L2 {telemetry.l2.detail}</span>
@@ -149,7 +149,7 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
         <button
           type="button"
           onClick={onExit}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-white/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[7px] text-[#A1988C] hover:text-[#F0EAE0] hover:bg-[#1B1815] transition-colors cursor-pointer shrink-0"
         >
           <Minimize2 className="w-3.5 h-3.5" />
           <span>退出沉浸</span>
@@ -164,13 +164,13 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
             <div className="opacity-35 transition-opacity space-y-1.5">
               <p
                 dir={isRtlCode(prevPara.sourceLanguage) || hasArabicScript(prevPara.sourceText) ? 'rtl' : 'ltr'}
-                className="text-sm sm:text-base text-white/65 leading-relaxed line-clamp-2"
+                className="text-sm sm:text-base text-[#A1988C] leading-relaxed line-clamp-2"
               >
                 {prevPara.sourceText}
               </p>
               <p
                 dir={isRtlCode(prevPara.targetLanguage) || hasArabicScript(prevPara.translatedText) ? 'rtl' : 'ltr'}
-                className="text-lg sm:text-2xl font-medium text-white/85 leading-snug line-clamp-2"
+                className="text-lg sm:text-2xl font-medium text-[#F0EAE0]/85 leading-snug line-clamp-2"
               >
                 {prevPara.translatedText}
               </p>
@@ -183,27 +183,27 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
               {/* Source Line */}
               <p
                 dir={activeSrcRtl ? 'rtl' : 'ltr'}
-                className={`text-white/55 leading-relaxed whitespace-pre-wrap ${
+                className={`text-[#A1988C] leading-relaxed whitespace-pre-wrap ${
                   activeSrcRtl
-                    ? 'font-serif text-xl sm:text-2xl text-right leading-[1.95]'
+                    ? 'atelier-arabic text-xl sm:text-2xl text-right leading-[1.95]'
                     : 'text-base sm:text-xl'
                 }`}
               >
                 <span>{activePara.sourceText}</span>
                 {activePara.isLiveStreaming && activePara.draftSourceTail && (
-                  <span className="text-white/35">
+                  <span className="text-[#6D665D]">
                     {activePara.sourceText ? ' ' : ''}
                     {activePara.draftSourceTail}
                   </span>
                 )}
               </p>
 
-              {/* Translation Line (In-Place Finalization: Pure White Final + Soft Gray Streaming Tail) */}
+              {/* Translation Line (Warm Ivory Final + Travertine Streaming Tail) */}
               <p
                 dir={activeTgtRtl ? 'rtl' : 'ltr'}
-                className={`font-semibold tracking-tight text-[#F5F5F7] whitespace-pre-wrap ${
+                className={`font-medium tracking-tight text-[#F0EAE0] whitespace-pre-wrap ${
                   activeTgtRtl
-                    ? 'font-serif text-3xl sm:text-5xl text-right leading-[1.65]'
+                    ? 'atelier-arabic text-3xl sm:text-5xl text-right leading-[1.65]'
                     : 'text-2xl sm:text-4xl lg:text-[42px] leading-[1.38]'
                 }`}
               >
@@ -214,7 +214,7 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
                       type="button"
                       onClick={() => onSelectCitationAndExit(c.id)}
                       title={`[${c.index}] ${c.bookTitle} · ${c.locationDetail}`}
-                      className="text-base sm:text-xl font-semibold text-[#2997FF] hover:underline cursor-pointer"
+                      className="text-base sm:text-xl font-semibold text-[#C9A46B] hover:underline cursor-pointer"
                     >
                       {toSup(c.index)}
                     </button>
@@ -224,10 +224,10 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
                   <>
                     {activePara.translatedText ? ' ' : ''}
                     {activePara.draftTranslatedStable && (
-                      <span className="text-[#F5F5F7]">{activePara.draftTranslatedStable}</span>
+                      <span className="text-[#F0EAE0]">{activePara.draftTranslatedStable}</span>
                     )}
                     {activePara.draftTranslatedTail && (
-                      <span className="text-[#8E939E] font-normal">{activePara.draftTranslatedTail}</span>
+                      <span className="text-[#A1988C] font-normal">{activePara.draftTranslatedTail}</span>
                     )}
                   </>
                 )}
@@ -235,11 +235,11 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
             </div>
           ) : (
             <div className="text-center space-y-3 py-12">
-              <p className="text-2xl sm:text-4xl font-semibold tracking-tight text-white/85">
+              <p className="atelier-serif-zh text-2xl sm:text-4xl font-normal tracking-[0.05em] text-[#F0EAE0]/90">
                 {isRecording ? '正在聆听，开口即实时连续字幕…' : '沉浸双语同传已就绪'}
               </p>
-              <p className="text-sm text-white/40">
-                全屏纯净深空黑 · 后台持续静默编译文档、知识导图与典籍引用溯源
+              <p className="text-sm text-[#6D665D]">
+                全屏曜石玄黑 · 后台持续静默编译文档、知识导图与典籍引用溯源
               </p>
             </div>
           )}
@@ -256,12 +256,12 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
             aria-hidden="true"
           >
             {/* Base hairline */}
-            <line x1="0" y1="24" x2="1000" y2="24" stroke="rgba(255,255,255,0.12)" strokeWidth="1" />
+            <line x1="0" y1="24" x2="1000" y2="24" stroke="rgba(240,234,224,0.12)" strokeWidth="1" />
             {/* Responsive acoustic pressure curve */}
             <path
               d={wavePath}
               fill="none"
-              stroke={isRecording && !isPaused ? '#2997FF' : 'rgba(255,255,255,0.35)'}
+              stroke={isRecording && !isPaused ? '#C9A46B' : 'rgba(240,234,224,0.32)'}
               strokeWidth={isRecording && !isPaused ? '1.8' : '1.1'}
               strokeLinecap="round"
             />
@@ -269,13 +269,13 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
         </div>
 
         {/* Quiet Minimal Controls */}
-        <div className="flex items-center gap-3 opacity-65 hover:opacity-100 transition-opacity">
+        <div className="flex items-center gap-2.5 opacity-75 hover:opacity-100 transition-opacity">
           {isRecording && (
             <button
               type="button"
               onClick={onTogglePause}
               aria-label={isPaused ? '继续拾音' : '暂停拾音'}
-              className="w-9 h-9 rounded-full border border-white/15 bg-white/5 hover:bg-white/12 text-white inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="w-9 h-9 rounded-[8px] border border-[#F0EAE0]/15 bg-[#1B1815] hover:border-[#C9A46B]/50 text-[#F0EAE0] inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               {isPaused ? <Play className="w-4 h-4" /> : <Pause className="w-4 h-4" />}
             </button>
@@ -284,10 +284,10 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
           <button
             type="button"
             onClick={onToggleRecord}
-            className={`h-9 px-4 rounded-full text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
+            className={`h-9 px-4 rounded-[8px] text-xs font-medium inline-flex items-center gap-2 transition-colors cursor-pointer ${
               isRecording
-                ? 'bg-white text-[#090A0D] hover:bg-white/90'
-                : 'bg-[#0071E3] text-white hover:bg-[#0077ED]'
+                ? 'bg-[#1B1815] border border-[#C84B31]/60 text-[#C84B31] hover:opacity-90'
+                : 'bg-[#C84B31] text-[#F8F3EC] hover:opacity-90'
             }`}
           >
             {isRecording ? <Square className="w-3 h-3 fill-current" /> : <Mic className="w-3.5 h-3.5" />}
@@ -298,10 +298,10 @@ export const ImmersiveInterpreterView: React.FC<ImmersiveInterpreterViewProps> =
             type="button"
             onClick={onToggleAutoSpeak}
             aria-label={autoSpeak ? '静音播报' : '开启同声播报'}
-            className={`w-9 h-9 rounded-full border inline-flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-9 h-9 rounded-[8px] border inline-flex items-center justify-center transition-colors cursor-pointer ${
               autoSpeak
-                ? 'border-[#2997FF]/50 bg-[#2997FF]/15 text-[#2997FF]'
-                : 'border-white/15 bg-white/5 text-white/60 hover:text-white'
+                ? 'border-[#C9A46B]/45 bg-[#C9A46B]/15 text-[#C9A46B]'
+                : 'border-[#F0EAE0]/15 bg-[#1B1815] text-[#A1988C] hover:text-[#F0EAE0]'
             }`}
           >
             {autoSpeak ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}

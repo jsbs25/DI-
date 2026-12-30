@@ -1,31 +1,14 @@
 /**
- * ONE 3.0 — Language Center Flagship Mastery Dashboard
- * Default Atelier landing hub combining:
- *  - Unified Daily Mission Plan & Live Metrics Bar (FSRS due, Streak & XP, CEFR badge, 1-click CTAs)
- *  - 7-Skill Interactive SVG CEFR Radar Chart backed by live languageIntelApi.getHome(targetLang)
- *  - Live Cross-Module Vocab Inbox (Library + Live Translation captures) with Audio + 1-click FSRS push
- *  - Quick Launch Studio Grid across all Language Center studios
+ * ONE · Noir Atelier — Language Center Editorial Mastery Sheet
+ * Monocle-inspired open architectural sheet:
+ *  - Open Editorial Masthead (no outer rounded card) + sculpted primary/secondary CTAs
+ *  - Open 4-Column Architectural Metric Ledger separated purely by hairlines
+ *  - Asymmetric 7/5 Split: Warm Champagne-Brass 7-Axis CEFR Radar + Cross-Module Vocab Ledger
+ *  - Open 3-Column Hairline-Ruled Studio Index (01–06)
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  BookMarked,
-  BookOpen,
-  ClipboardCheck,
-  Flame,
-  FolderKanban,
-  Headphones,
-  Inbox,
-  Layers,
-  Loader2,
-  MessageSquare,
-  Mic,
-  Sparkles,
-  Trophy,
-  Volume2,
-  X,
-} from 'lucide-react';
+import { ArrowUpRight, Layers, Loader2, Mic, Volume2, X } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import { speakExpressively } from '../../utils/expressiveSpeech.ts';
 import {
@@ -95,6 +78,17 @@ const SKILL_LABEL_EN: Record<SkillKey, string> = {
   pronunciation: 'Pronunciation',
 };
 
+const TARGET_LANG_UPPER: Record<string, string> = {
+  ar: 'ARABIC',
+  en: 'ENGLISH',
+  fr: 'FRENCH',
+  es: 'SPANISH',
+  ja: 'JAPANESE',
+  ko: 'KOREAN',
+  de: 'GERMAN',
+  zh: 'CHINESE',
+};
+
 const SKILL_ACTION: Record<SkillKey, { tab?: HubMainTab; intelView?: IntelView; ctaZh: string; ctaEn: string }> = {
   listening: { intelView: 'listening', ctaZh: '进入精听训练', ctaEn: 'Open Listening' },
   speaking: { tab: 'arabic_live', ctaZh: '进入 AI 实时口语', ctaEn: 'Open Live Voice' },
@@ -130,9 +124,9 @@ function readDuolingoSnapshot(): { xp: number; streak: number; completedUnits: n
 }
 
 function sourceBadgeLabel(sourceModule: string, isZh: boolean): string {
-  if (sourceModule === 'library') return isZh ? '阅读图书馆' : 'Library';
-  if (sourceModule === 'interpreter') return isZh ? '实时翻译' : 'Live Translation';
-  if (sourceModule === 'arabic-learning') return isZh ? '词典/语言' : 'Language Hub';
+  if (sourceModule === 'library') return isZh ? '图书馆' : 'Library';
+  if (sourceModule === 'interpreter') return isZh ? '实时翻译' : 'Translation';
+  if (sourceModule === 'arabic-learning') return isZh ? '词典' : 'Lexicon';
   return sourceModule;
 }
 
@@ -231,18 +225,21 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
     masteredCount * 10 +
     (homeData?.overview?.totalEvents ?? 0) * 12;
 
-  const speakWord = useCallback((word: string) => {
-    if (!word.trim()) return;
-    const isArWord = /[\u0600-\u06FF]/.test(word);
-    void speakExpressively({
-      text: word,
-      lang: isArWord ? 'ar' : targetLang || 'en',
-      locale: isArWord ? 'ar-SA' : undefined,
-      module: 'language',
-      emotion: 'warm_tutor',
-      rate: 0.9,
-    });
-  }, [targetLang]);
+  const speakWord = useCallback(
+    (word: string) => {
+      if (!word.trim()) return;
+      const isArWord = /[\u0600-\u06FF]/.test(word);
+      void speakExpressively({
+        text: word,
+        lang: isArWord ? 'ar' : targetLang || 'en',
+        locale: isArWord ? 'ar-SA' : undefined,
+        module: 'language',
+        emotion: 'warm_tutor',
+        rate: 0.9,
+      });
+    },
+    [targetLang],
+  );
 
   const handlePushToFsrs = useCallback(
     async (entry: CapturedVocabEntry) => {
@@ -278,7 +275,6 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
         serverSaved = false;
       }
 
-      // Always keep local FSRS deck in sync so guests never lose pushed cards
       addCardToGlobalSrsDeck({
         front: entry.word,
         back: definition,
@@ -339,215 +335,213 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
     }
   };
 
-  const studioCards: Array<{
+  const studioIndex: Array<{
+    num: string;
     id: HubMainTab;
     title: string;
     subtitle: string;
-    badge?: string;
-    icon: React.ComponentType<{ className?: string }>;
+    meta?: string;
   }> = [
     {
+      num: '01',
       id: 'arabic_live',
-      title: isZh ? 'AI 实时口语陪练' : 'Live AI Voice Tutor',
-      subtitle: isZh ? '低延迟语音对话、实时纠音与双语字幕' : 'Real-time voice conversation & pronunciation coaching',
-      badge: 'Live',
-      icon: Mic,
+      title: isZh ? '实时口语陪练' : 'Live Voice Tutor',
+      subtitle: isZh ? '低延迟语音对话、实时纠音与双语字幕' : 'Low-latency voice coaching & live bilingual transcript',
+      meta: 'LIVE',
     },
     {
+      num: '02',
       id: 'roleplay',
       title: isZh ? '情景实战 · NPC 剧场' : 'NPC Roleplay Studio',
-      subtitle: isZh ? '咖啡馆、机场、面试等 8 大实景任务闯关' : '8 immersive real-life roleplay missions & rescue cards',
-      icon: MessageSquare,
+      subtitle: isZh ? '咖啡馆、机场、面试等实景任务演练' : 'Real-life conversational missions & rescue prompts',
     },
     {
+      num: '03',
       id: 'shadowing',
-      title: isZh ? '跟读实验室 · Shadowing' : 'Shadowing Immersion Lab',
-      subtitle: isZh ? '逐句变速跟读、挖空精听与一键入卡' : 'Sentence-by-sentence shadowing, cloze drills & SRS sync',
-      icon: Headphones,
+      title: isZh ? '跟读实验室' : 'Shadowing Lab',
+      subtitle: isZh ? '逐句变速跟读、挖空精听与一键入卡' : 'Sentence shadowing, cloze listening & SRS capture',
     },
     {
+      num: '04',
       id: 'roots_plan',
-      title: isZh ? '阿拉伯语词根形态台' : 'Arabic Morphology Lab',
-      subtitle: isZh ? '三辅音词根 جذر、词型 وزن 与约旦口语↔MSA' : 'Live root/pattern analyzer & MSA ↔ Levantine contrast',
-      icon: Sparkles,
+      title: isZh ? '词根形态台' : 'Arabic Roots Lab',
+      subtitle: isZh ? '三辅音词根 جذر、词型 وزن 与标准语对照' : 'Triliteral roots, wazn patterns & MSA contrast',
     },
     {
-      id: 'flashcards',
-      title: isZh ? 'FSRS 智能记忆卡' : 'FSRS Smart Flashcards',
-      subtitle: isZh ? '10 语种自适应间隔记忆与离线同步' : '10-language FSRS spaced repetition & keyboard review',
-      badge: combinedDue > 0 ? (isZh ? `${combinedDue} 待复习` : `${combinedDue} due`) : undefined,
-      icon: Layers,
-    },
-    {
+      num: '05',
       id: 'dictionary',
       title: isZh ? '权威双解词典' : 'Authoritative Dictionary',
-      subtitle: isZh ? '英美/阿语发音、CEFR 词源、搭配与一键入箱' : 'Cambridge-grade phonetics, CEFR, etymology & 1-tap save',
-      icon: BookMarked,
+      subtitle: isZh ? '英美/阿语发音、CEFR 词源搭配与入箱' : 'UK/US & Arabic phonetics, CEFR levels & etymology',
     },
     {
+      num: '06',
       id: 'exam',
-      title: isZh ? '模拟考场中心' : 'Language Exam Center',
-      subtitle: isZh ? '分层听说读写全真测评与诊断报告' : 'Timed proficiency mock tests & diagnostic breakdown',
-      icon: ClipboardCheck,
-    },
-    {
-      id: 'intel',
-      title: isZh ? '深度学习台 · 11 专项' : 'Study Desk · 11 Modules',
-      subtitle: isZh ? '声波发音实验室、写作批改、语法与今日复习' : 'Waveform Pronunciation Lab, Writing, Grammar & Archive',
-      icon: FolderKanban,
+      title: isZh ? '模拟考场中心' : 'Exam Center',
+      subtitle: isZh ? '分层听说读写全真测评与能力诊断' : 'Timed proficiency mock tests & skill diagnostics',
     },
   ];
 
+  const langEyebrow = TARGET_LANG_UPPER[targetLang] ?? targetLang.toUpperCase();
+
   return (
-    <div className="space-y-6 i2-enter">
-      {/* 1. UNIFIED DAILY MISSION PLAN & METRICS BAR */}
-      <section className="qi-card p-5 sm:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--qi-bronze)]">
-              <span>{isZh ? '语言中心总览' : 'MASTERY HUB'}</span>
-              <span aria-hidden="true">·</span>
-              <span>{targetLangLabelZh(targetLang)}</span>
-              <span className="inline-flex items-center rounded-md border border-[var(--qi-bronze)]/35 bg-[var(--qi-surface-warm)] px-2 py-0.5 text-[11px] font-bold tracking-wider text-[var(--qi-bronze)]">
-                CEFR {cefrLevel}
-              </span>
-            </div>
-            <h1 className="qh-serif text-2xl font-semibold tracking-tight text-[var(--qi-ink)]">
-              {isZh
-                ? combinedDue > 0
-                  ? `今日有 ${combinedDue} 项到期复习，保持节奏`
-                  : '今日复习队列清爽，开启新一轮沉浸训练'
-                : combinedDue > 0
-                  ? `${combinedDue} reviews due today — keep your momentum`
-                  : 'Review queue clear — ready for immersive practice'}
-            </h1>
-            <p className="max-w-2xl text-xs leading-relaxed text-[var(--qi-ink-muted)]">
-              {homeData?.path?.stages?.[0]?.goal ||
-                (isZh
-                  ? '整合 FSRS 间隔复习、AI 实时口语、阿拉伯语词根形态拆解与跨模块生词同步，一站闭环掌握目标语言。'
-                  : 'Unifies FSRS spaced repetition, real-time AI speaking, Arabic morphology analysis, and cross-module vocab sync.')}
-            </p>
+    <div className="space-y-8 atelier-ink-reveal">
+      {/* 1. OPEN EDITORIAL MASTHEAD (Zero outer rounded box) */}
+      <section className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0 space-y-2.5">
+          <div className="atelier-mono flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+            <span>{langEyebrow}</span>
+            <span className="opacity-45" aria-hidden="true">·</span>
+            <span>CEFR {cefrLevel}</span>
+            {isZh && (
+              <>
+                <span className="opacity-45" aria-hidden="true">·</span>
+                <span className="tracking-[0.06em] text-[var(--ink-stone)]">{targetLangLabelZh(targetLang)}</span>
+              </>
+            )}
           </div>
 
-          {/* 1-Click Primary CTAs */}
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigateTab('flashcards')}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--qi-bronze)] px-4 text-xs font-semibold text-white transition hover:bg-[var(--qi-bronze-hover)] cursor-pointer whitespace-nowrap"
-            >
-              <Layers className="h-4 w-4" />
-              <span>{isZh ? '开始今日复习' : 'Start Today’s Review'}</span>
-              {combinedDue > 0 && (
-                <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums">
-                  {combinedDue}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigateTab('arabic_live')}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-4 text-xs font-semibold text-[var(--qi-ink)] transition hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer whitespace-nowrap"
-            >
-              <Mic className="h-4 w-4 text-[var(--qi-bronze)]" />
-              <span>{isZh ? '进入 AI 实时口语' : 'Enter AI Live Voice'}</span>
-            </button>
+          <h1 className="atelier-serif-zh text-[26px] sm:text-[32px] font-medium leading-[1.24] tracking-[-0.01em] text-[var(--ink-primary)]">
+            {isZh
+              ? combinedDue > 0
+                ? `今日有 ${combinedDue} 项到期复习，保持节奏`
+                : '今日复习队列清爽，开启新一轮沉浸训练'
+              : combinedDue > 0
+                ? `${combinedDue} reviews due today — keep your cadence`
+                : 'Review queue clear — ready for focused immersion'}
+          </h1>
+
+          <p className="max-w-2xl text-[13.5px] leading-relaxed text-[var(--ink-stone)]">
+            {homeData?.path?.stages?.[0]?.goal ||
+              (isZh
+                ? '将 FSRS 间隔记忆、AI 实时口语、词根形态拆解与跨模块生词同步收束于同一静谧案头。'
+                : 'FSRS spaced repetition, live AI voice coaching, morphology analysis, and cross-module vocabulary in one calm study desk.')}
+          </p>
+        </div>
+
+        {/* Sculpted Editorial CTAs */}
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={() => onNavigateTab('flashcards')}
+            className="inline-flex h-10 items-center gap-2 rounded-[4px] bg-[var(--accent-brass)] px-5 text-[13px] font-medium text-[var(--i2-on-brand)] transition-colors hover:bg-[var(--accent-brass-hover)] cursor-pointer whitespace-nowrap"
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>{isZh ? '开始今日复习' : 'Start Today’s Review'}</span>
+            {combinedDue > 0 && (
+              <span className="atelier-mono ms-0.5 text-[11px] font-semibold opacity-80">
+                {combinedDue}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('arabic_live')}
+            className="inline-flex h-10 items-center gap-2 rounded-[4px] border border-[var(--hairline-strong)] bg-transparent px-4 text-[13px] font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer whitespace-nowrap"
+          >
+            <Mic className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
+            <span>{isZh ? '进入 AI 实时口语' : 'Enter AI Live Voice'}</span>
+          </button>
+        </div>
+      </section>
+
+      {/* 2. OPEN 4-COLUMN ARCHITECTURAL METRIC LEDGER (Zero nested boxes) */}
+      <section
+        aria-label={isZh ? '核心学习指标' : 'Key study metrics'}
+        className="grid grid-cols-2 md:grid-cols-4 border-y border-[var(--hairline)] divide-y md:divide-y-0 md:divide-x divide-[var(--hairline)] py-5"
+      >
+        <div className="py-2 md:py-0 md:pe-6">
+          <div className="atelier-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+            {isZh ? 'FSRS 待复习' : 'FSRS DUE'}
+          </div>
+          <div className="atelier-serif atelier-clock-numerals mt-1.5 text-[32px] font-medium leading-none text-[var(--ink-primary)]">
+            {combinedDue}
+          </div>
+          <div className="mt-2 text-[12px] text-[var(--ink-stone)]">
+            {isZh ? `今日已练 ${reviewedToday} 张` : `${reviewedToday} reviewed today`}
           </div>
         </div>
 
-        {/* Live Metrics Strip */}
-        <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--qi-border)] pt-4 sm:grid-cols-4">
-          <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3.5 py-3">
-            <div className="flex items-center justify-between text-[11px] text-[var(--qi-ink-muted)]">
-              <span>{isZh ? 'FSRS 待复习' : 'FSRS Due'}</span>
-              <Layers className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--qi-ink)]">{combinedDue}</div>
-            <div className="text-[11px] text-[var(--qi-ink-subtle)]">
-              {isZh ? `今日已练 ${reviewedToday} 张` : `${reviewedToday} reviewed today`}
-            </div>
+        <div className="py-2 ps-4 md:py-0 md:px-6">
+          <div className="atelier-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+            {isZh ? '连续打卡' : 'STREAK'}
           </div>
-
-          <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3.5 py-3">
-            <div className="flex items-center justify-between text-[11px] text-[var(--qi-ink-muted)]">
-              <span>{isZh ? '连续打卡' : 'Study Streak'}</span>
-              <Flame className="h-3.5 w-3.5 text-[var(--accent-vermilion)]" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--qi-ink)]">
-              {combinedStreak}
-              <span className="ml-1 text-xs font-normal text-[var(--qi-ink-muted)]">{isZh ? '天' : 'd'}</span>
-            </div>
-            <div className="text-[11px] text-[var(--qi-ink-subtle)]">
-              {isZh ? `已掌握 ${masteredCount} 词` : `${masteredCount} mastered`}
-            </div>
+          <div className="atelier-serif atelier-clock-numerals mt-1.5 flex items-baseline gap-1.5 text-[32px] font-medium leading-none text-[var(--ink-primary)]">
+            <span>{combinedStreak}</span>
+            <span className="text-[13px] font-normal text-[var(--ink-stone)]">{isZh ? '天' : 'days'}</span>
           </div>
-
-          <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3.5 py-3">
-            <div className="flex items-center justify-between text-[11px] text-[var(--qi-ink-muted)]">
-              <span>{isZh ? '累计经验 XP' : 'Total Mastery XP'}</span>
-              <Trophy className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--qi-ink)]">{combinedXp}</div>
-            <div className="text-[11px] text-[var(--qi-ink-subtle)]">
-              {isZh ? `完成 ${duolingo.completedUnits} 闯关单元` : `${duolingo.completedUnits} course units`}
-            </div>
+          <div className="mt-2 text-[12px] text-[var(--ink-stone)]">
+            {isZh ? `已掌握 ${masteredCount} 词` : `${masteredCount} mastered`}
           </div>
+        </div>
 
-          <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3.5 py-3">
-            <div className="flex items-center justify-between text-[11px] text-[var(--qi-ink-muted)]">
-              <span>{isZh ? '跨模块生词箱' : 'Vocab Inbox'}</span>
-              <Inbox className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
-            </div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums text-[var(--qi-ink)]">{inbox.length}</div>
-            <div className="text-[11px] text-[var(--qi-ink-subtle)]">
-              {isZh ? '图书馆 + 实时翻译同步' : 'Library + Translation'}
-            </div>
+        <div className="pt-4 pb-1 md:py-0 md:px-6">
+          <div className="atelier-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+            {isZh ? '累计经验 XP' : 'MASTERY XP'}
+          </div>
+          <div className="atelier-serif atelier-clock-numerals mt-1.5 text-[32px] font-medium leading-none text-[var(--ink-primary)]">
+            {combinedXp}
+          </div>
+          <div className="mt-2 text-[12px] text-[var(--ink-stone)]">
+            {isZh ? `完成 ${duolingo.completedUnits} 闯关单元` : `${duolingo.completedUnits} units completed`}
+          </div>
+        </div>
+
+        <div className="pt-4 pb-1 ps-4 md:py-0 md:ps-6">
+          <div className="atelier-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+            {isZh ? '跨模块生词' : 'SYNCED VOCAB'}
+          </div>
+          <div className="atelier-serif atelier-clock-numerals mt-1.5 text-[32px] font-medium leading-none text-[var(--ink-primary)]">
+            {inbox.length}
+          </div>
+          <div className="mt-2 text-[12px] text-[var(--ink-stone)]">
+            {isZh ? '图书馆 + 实时翻译同步' : 'Library & Translation sync'}
           </div>
         </div>
       </section>
 
-      {/* 2. 7-SKILL INTERACTIVE SVG CEFR RADAR + LIVE CROSS-MODULE VOCAB INBOX */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Left: 7-Skill Interactive SVG CEFR Radar Chart */}
-        <section className="qi-card p-5 lg:col-span-6 flex flex-col justify-between">
+      {/* 3. ASYMMETRIC TWO-COLUMN EDITORIAL SPLIT (7/5) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-2">
+        {/* Left (7 cols): Warm Champagne-Brass 7-Axis CEFR Radar + Hairline 7-Skill Index */}
+        <section className="one-quantum-card lg:col-span-7 bg-[var(--bg-elevated)]/92 backdrop-blur-md border border-[var(--hairline)] hover:border-[var(--accent-brass)]/35 rounded-[10px] p-6 flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--qi-border)] pb-3">
+            <div className="flex items-start justify-between gap-4 border-b border-[var(--hairline)] pb-4">
               <div>
-                <h2 className="qh-serif text-base font-semibold text-[var(--qi-ink)]">
-                  {isZh ? '七维 CEFR 能力雷达' : '7-Skill CEFR Mastery Radar'}
+                <h2 className="atelier-serif-zh text-[17px] font-medium text-[var(--ink-primary)]">
+                  {isZh ? '七维 CEFR 能力雷达' : '7-Axis CEFR Radar'}
                 </h2>
-                <p className="mt-0.5 text-[11.5px] text-[var(--qi-ink-muted)]">
+                <p className="mt-1 text-[12px] text-[var(--ink-stone)]">
                   {loadingHome
                     ? isZh
                       ? '正在读取学习档案…'
-                      : 'Loading skill telemetry…'
+                      : 'Reading proficiency telemetry…'
                     : hasLiveScores
                       ? isZh
-                        ? `${targetLangLabelZh(targetLang)} · 实时档案评分（点击顶点直达训练）`
-                        : `${targetLangLabelZh(targetLang)} · Live profile scores (click any axis)`
+                        ? `${targetLangLabelZh(targetLang)} · 实时档案评分，点选维度直达专项训练`
+                        : `${targetLangLabelZh(targetLang)} · Live telemetry — select an axis to train`
                       : isZh
-                        ? `${targetLangLabelZh(targetLang)} · 初始基准画像（完成入学测试后自动校准）`
-                        : `${targetLangLabelZh(targetLang)} · Starter baseline (take placement test to calibrate)`}
+                        ? `${targetLangLabelZh(targetLang)} · 初始基准画像，完成分级自测后自动校准`
+                        : `${targetLangLabelZh(targetLang)} · Starter baseline — take placement test to calibrate`}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigateIntel('placement')}
-                className="shrink-0 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-2.5 py-1 text-[11px] font-medium text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                className="shrink-0 rounded-[4px] border border-[var(--hairline-strong)] bg-transparent px-3 py-1.5 text-[11.5px] font-medium text-[var(--ink-stone)] transition-colors hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer whitespace-nowrap"
               >
                 {isZh ? '分级自测' : 'Placement'}
               </button>
             </div>
 
-            <div className="mt-3 flex flex-col items-center sm:flex-row sm:items-center sm:gap-4">
-              {/* SVG Radar */}
+            <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row sm:items-center">
+              {/* SVG Warm Champagne-Brass Radar */}
               <svg
                 viewBox="0 0 300 300"
-                className="h-[250px] w-[250px] shrink-0 select-none"
+                className="h-[252px] w-[252px] shrink-0 select-none"
                 role="img"
-                aria-label={isZh ? '七项语言能力雷达图' : 'Seven-skill CEFR radar chart'}
+                aria-label={isZh ? '七项语言能力雷达图' : 'Seven-axis CEFR radar chart'}
               >
-                {/* Concentric Heptagon Grid Rings */}
+                {/* Concentric Heptagon Rings */}
                 {radarLevels.map((lvl) => {
                   const pts = SKILL_KEYS.map((_, idx) => {
                     const p = getVertex(idx, lvl);
@@ -557,10 +551,10 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
                     <polygon
                       key={lvl}
                       points={pts}
-                      fill={lvl === 100 ? 'rgba(180, 140, 92, 0.04)' : 'none'}
-                      stroke="rgba(138, 127, 114, 0.28)"
-                      strokeWidth={lvl === 100 ? 1.1 : 0.8}
-                      strokeDasharray={lvl === 50 ? '3 3' : undefined}
+                      fill={lvl === 100 ? 'rgba(201, 164, 107, 0.03)' : 'none'}
+                      stroke="var(--hairline-strong)"
+                      strokeWidth={lvl === 100 ? 1 : 0.75}
+                      strokeDasharray={lvl === 50 ? '2.5 3.5' : undefined}
                     />
                   );
                 })}
@@ -576,22 +570,23 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
                       y1={radarCenter}
                       x2={end.x}
                       y2={end.y}
-                      stroke={isSelected ? 'rgba(180, 83, 9, 0.65)' : 'rgba(138, 127, 114, 0.25)'}
-                      strokeWidth={isSelected ? 1.5 : 0.85}
+                      stroke={isSelected ? '#C9A46B' : 'var(--hairline)'}
+                      strokeWidth={isSelected ? 1.35 : 0.85}
+                      strokeOpacity={isSelected ? 0.85 : 1}
                     />
                   );
                 })}
 
-                {/* Skill Data Polygon */}
+                {/* Warm Champagne-Brass Skill Polygon */}
                 <polygon
                   points={dataPolygonPoints}
-                  fill="rgba(180, 83, 9, 0.16)"
-                  stroke="#B45309"
-                  strokeWidth="2"
+                  fill="rgba(201, 164, 107, 0.18)"
+                  stroke="#C9A46B"
+                  strokeWidth="1.85"
                   strokeLinejoin="round"
                 />
 
-                {/* Interactive Vertices & Labels */}
+                {/* Ivory Vertex Highlights & Axis Labels */}
                 {SKILL_KEYS.map((k, idx) => {
                   const val = skillValues[k];
                   const pt = getVertex(idx, val);
@@ -607,19 +602,19 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
                       <circle
                         cx={pt.x}
                         cy={pt.y}
-                        r={isSelected ? 6.5 : 4.2}
-                        fill={isSelected ? '#B45309' : '#FAF9F5'}
-                        stroke="#B45309"
-                        strokeWidth={isSelected ? 2.5 : 2}
+                        r={isSelected ? 5.6 : 3.6}
+                        fill="#F0EAE0"
+                        stroke="#C9A46B"
+                        strokeWidth={isSelected ? 2.4 : 1.75}
                       />
                       <text
                         x={labelPt.x}
                         y={labelPt.y}
                         textAnchor="middle"
                         dominantBaseline="middle"
-                        className={`text-[11px] transition-colors ${
-                          isSelected ? 'fill-[#B45309] font-semibold' : 'fill-current opacity-75'
-                        }`}
+                        fill={isSelected ? 'var(--accent-brass)' : 'var(--ink-stone)'}
+                        className="text-[11px] transition-colors"
+                        style={{ fontWeight: isSelected ? 600 : 400 }}
                       >
                         {isZh ? SKILL_LABEL_ZH[k] : SKILL_LABEL_EN[k]}
                       </text>
@@ -632,7 +627,8 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
                   x={radarCenter}
                   y={radarCenter - 4}
                   textAnchor="middle"
-                  className="fill-current text-[18px] font-semibold"
+                  fill="var(--ink-primary)"
+                  className="atelier-serif text-[20px] font-medium"
                 >
                   {avgScore}
                 </text>
@@ -640,164 +636,196 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
                   x={radarCenter}
                   y={radarCenter + 12}
                   textAnchor="middle"
-                  className="fill-current text-[9.5px] opacity-60"
+                  fill="var(--accent-brass)"
+                  className="atelier-mono text-[9px] uppercase tracking-[0.14em]"
                 >
                   CEFR {cefrLevel}
                 </text>
               </svg>
 
-              {/* Selected Axis Drilldown Card */}
-              <div className="w-full flex-1 space-y-2.5">
-                <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-3.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-[var(--qi-ink)]">
+              {/* Hairline 7-Skill Index List */}
+              <div className="w-full flex-1 flex flex-col justify-between">
+                <ul className="divide-y divide-[var(--hairline)] border-y border-[var(--hairline)]">
+                  {SKILL_KEYS.map((k, idx) => {
+                    const isSelected = activeSkill === k;
+                    const val = skillValues[k];
+                    return (
+                      <li key={k}>
+                        <button
+                          type="button"
+                          onMouseEnter={() => setActiveSkill(k)}
+                          onClick={() => setActiveSkill(k)}
+                          className={`flex w-full items-center justify-between py-2 text-left text-[12.5px] transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'text-[var(--ink-primary)] font-medium'
+                              : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <span
+                              className={`atelier-mono text-[10px] ${
+                                isSelected ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-archive)]'
+                              }`}
+                            >
+                              0{idx + 1}
+                            </span>
+                            <span>{isZh ? SKILL_LABEL_ZH[k] : SKILL_LABEL_EN[k]}</span>
+                          </span>
+                          <span className="flex items-center gap-2.5">
+                            <span className="hidden sm:inline-block h-[2px] w-12 bg-[var(--hairline)] overflow-hidden">
+                              <span
+                                className="block h-full transition-all duration-300"
+                                style={{
+                                  width: `${val}%`,
+                                  backgroundColor: isSelected ? 'var(--accent-brass)' : 'var(--ink-archive)',
+                                }}
+                              />
+                            </span>
+                            <span
+                              className={`atelier-mono text-[11.5px] tabular-nums ${
+                                isSelected ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-stone)]'
+                              }`}
+                            >
+                              {val}
+                            </span>
+                            <span className="atelier-mono w-6 text-right text-[10px] text-[var(--ink-archive)]">
+                              {scoreToCefrBand(val)}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {/* Selected Axis Action Footer */}
+                <div className="mt-4 flex items-center justify-between gap-3">
+                  <div className="text-[12px] text-[var(--ink-stone)]">
+                    <span className="text-[var(--ink-primary)] font-medium">
                       {isZh ? SKILL_LABEL_ZH[activeSkill] : SKILL_LABEL_EN[activeSkill]}
                     </span>
-                    <span className="rounded bg-[var(--qi-ink)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--qi-surface)] tabular-nums">
-                      {skillValues[activeSkill]} · {scoreToCefrBand(skillValues[activeSkill])}
+                    <span className="mx-1.5 opacity-40">·</span>
+                    <span className="atelier-mono text-[11px] text-[var(--accent-brass)]">
+                      {skillValues[activeSkill]} / 100
                     </span>
-                  </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[var(--qi-border)]">
-                    <div
-                      className="h-full rounded-full bg-[var(--qi-bronze)] transition-all duration-300"
-                      style={{ width: `${skillValues[activeSkill]}%` }}
-                    />
                   </div>
                   <button
                     type="button"
                     onClick={launchActiveSkill}
-                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--qi-bronze)] px-3 py-1.5 text-xs font-medium text-white hover:bg-[var(--qi-bronze-hover)] transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--accent-brass)] transition-colors hover:text-[var(--accent-brass-hover)] cursor-pointer whitespace-nowrap"
                   >
                     <span>{isZh ? activeSkillAction.ctaZh : activeSkillAction.ctaEn}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1.5">
-                  {SKILL_KEYS.map((k) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setActiveSkill(k)}
-                      className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-[11px] transition cursor-pointer ${
-                        activeSkill === k
-                          ? 'border-[var(--qi-bronze)] bg-[var(--qi-surface-warm)] font-semibold text-[var(--qi-bronze)]'
-                          : 'border-[var(--qi-border)] text-[var(--qi-ink-muted)] hover:border-[var(--qi-border-strong)]'
-                      }`}
-                    >
-                      <span>{isZh ? SKILL_LABEL_ZH[k] : SKILL_LABEL_EN[k]}</span>
-                      <span className="tabular-nums">{skillValues[k]}</span>
-                    </button>
-                  ))}
                 </div>
               </div>
             </div>
           </div>
         </section>
 
-        {/* Right: Live Cross-Module Vocab Inbox */}
-        <section className="qi-card p-5 lg:col-span-6 flex flex-col justify-between">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--qi-border)] pb-3">
+        {/* Right (5 cols): Cross-Module Vocab Ledger */}
+        <section className="one-quantum-card lg:col-span-5 bg-[var(--bg-elevated)]/92 backdrop-blur-md border border-[var(--hairline)] hover:border-[var(--accent-brass)]/35 rounded-[10px] p-6 flex flex-col justify-between">
+          <div className="flex flex-col flex-1">
+            <div className="flex items-start justify-between gap-3 border-b border-[var(--hairline)] pb-4">
               <div>
-                <h2 className="qh-serif text-base font-semibold text-[var(--qi-ink)]">
-                  {isZh ? '跨模块实时生词箱' : 'Live Cross-Module Vocab Inbox'}
+                <h2 className="atelier-serif-zh text-[17px] font-medium text-[var(--ink-primary)]">
+                  {isZh ? '跨模块生词账本' : 'Cross-Module Vocab Ledger'}
                 </h2>
-                <p className="mt-0.5 text-[11.5px] text-[var(--qi-ink-muted)]">
+                <p className="mt-1 text-[12px] text-[var(--ink-stone)]">
                   {isZh
-                    ? '阅读图书馆 + 实时翻译捕获的生词自动汇入此处，一键试听并推入 FSRS 复习'
-                    : 'Words captured from Library & Live Translation arrive here for 1-click audio & FSRS push'}
+                    ? '来自阅读图书馆与实时翻译的生词自动汇流于此'
+                    : 'Terms captured in Library & Live Translation stream here'}
                 </p>
               </div>
               {inbox.length > 0 && (
-                <span className="rounded-full bg-[var(--qi-surface-warm)] border border-[var(--qi-border-strong)] px-2.5 py-0.5 text-xs font-semibold tabular-nums text-[var(--qi-bronze)]">
-                  {inbox.length}
+                <span className="atelier-mono text-[12px] font-medium tabular-nums text-[var(--accent-brass)]">
+                  {String(inbox.length).padStart(2, '0')}
                 </span>
               )}
             </div>
 
             {inboxToast && (
-              <div className="mt-3 rounded-lg border border-[var(--i2-success)]/35 bg-[var(--i2-success)]/10 px-3 py-1.5 text-xs text-[var(--i2-success)]">
+              <div className="mt-3 border-b border-[var(--hairline)] pb-2.5 text-[12px] text-[var(--accent-brass)]">
                 {inboxToast}
               </div>
             )}
 
             {inbox.length === 0 ? (
-              <div className="mt-6 flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)]/60 px-5 py-10 text-center">
-                <Inbox className="h-7 w-7 text-[var(--qi-ink-subtle)]" />
-                <p className="mt-2.5 text-sm font-medium text-[var(--qi-ink)]">
-                  {isZh ? '生词收件箱暂时为空' : 'Your Vocab Inbox is clear'}
+              /* Serene, Borderless Editorial Empty State (ZERO dashed boxes) */
+              <div className="flex flex-1 flex-col items-start justify-center py-8">
+                <div className="atelier-mono text-[10.5px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                  00 · {isZh ? '静默待命' : 'LEDGER CLEAR'}
+                </div>
+                <p className="atelier-serif-zh mt-2.5 text-[19px] font-medium text-[var(--ink-primary)]">
+                  {isZh ? '生词账本当前清朗' : 'No pending captures'}
                 </p>
-                <p className="mt-1 max-w-sm text-xs leading-relaxed text-[var(--qi-ink-muted)]">
+                <p className="mt-2 max-w-sm text-[12.5px] leading-relaxed text-[var(--ink-stone)]">
                   {isZh
-                    ? '在「阅读图书馆」划词或「实时翻译」点选生词时，词汇会实时出现在这里，支持一键加入 FSRS 记忆曲线。'
-                    : 'Capture any unfamiliar word in Library or Live Translation — it streams here automatically for FSRS review.'}
+                    ? '在阅读图书馆划词或实时翻译点选生词后，词条会安静列于此处，支持一键试听并写入 FSRS 间隔曲线。'
+                    : 'Highlight words in the Digital Library or Live Translation — they will appear here ready for audio playback and 1-tap FSRS scheduling.'}
                 </p>
-                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <div className="mt-6 flex flex-wrap items-center gap-5 border-t border-[var(--hairline)] pt-4 w-full">
                   {onOpenLibrary && (
                     <button
                       type="button"
                       onClick={onOpenLibrary}
-                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] px-3 text-xs font-medium text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-brass)] transition-colors hover:text-[var(--accent-brass-hover)] cursor-pointer"
                     >
-                      <BookOpen className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
-                      <span>{isZh ? '去阅读图书馆' : 'Open Library'}</span>
+                      <span>{isZh ? '前往阅读图书馆' : 'Open Library'}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => onNavigateTab('dictionary')}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] px-3 text-xs font-medium text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--ink-stone)] transition-colors hover:text-[var(--ink-primary)] cursor-pointer"
                   >
-                    <BookMarked className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
-                    <span>{isZh ? '去权威词典查词' : 'Open Dictionary'}</span>
+                    <span>{isZh ? '打开权威词典' : 'Open Dictionary'}</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
             ) : (
-              <ul className="mt-3 max-h-[305px] space-y-2 overflow-y-auto pe-1">
+              <ul className="mt-1 max-h-[320px] divide-y divide-[var(--hairline)] overflow-y-auto pe-1">
                 {inbox.slice(0, 12).map((item) => {
                   const isArWord = /[\u0600-\u06FF]/.test(item.word);
                   const displayWord = isArWord && !showHarakat ? stripArabicHarakat(item.word) : item.word;
                   return (
                     <li
                       key={item.id}
-                      className="flex flex-col gap-2 rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-3 sm:flex-row sm:items-center sm:justify-between"
+                      className="flex items-start justify-between gap-3 py-3"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-baseline gap-2">
                           <span
                             dir={isArWord ? 'rtl' : 'ltr'}
-                            className={`${isArWord ? 'atelier-arabic text-lg leading-[1.7]' : 'text-sm'} font-semibold text-[var(--qi-ink)]`}
+                            className={`${
+                              isArWord ? 'atelier-arabic text-[18px] leading-[1.65]' : 'text-[14px]'
+                            } font-medium text-[var(--ink-primary)]`}
                           >
                             {displayWord}
                           </span>
-                          <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--qi-ink-muted)] border border-[var(--qi-border)]">
+                          <span className="atelier-mono text-[10px] uppercase text-[var(--ink-archive)]">
                             {sourceBadgeLabel(item.sourceModule, isZh)}
                           </span>
                           {item.root && (
-                            <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--qi-bronze)] border border-[var(--qi-bronze)]/35">
+                            <span className="text-[11px] text-[var(--accent-brass)]">
                               {isZh ? `词根 ${item.root}` : `Root ${item.root}`}
-                            </span>
-                          )}
-                          {item.dialect && (
-                            <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[10px] text-[var(--qi-ink-muted)] border border-[var(--qi-border)]">
-                              {item.dialect}
                             </span>
                           )}
                         </div>
                         {item.meaning && (
-                          <p className="mt-0.5 truncate text-xs text-[var(--qi-ink-muted)]">{item.meaning}</p>
+                          <p className="mt-0.5 truncate text-[12px] text-[var(--ink-stone)]">{item.meaning}</p>
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
                         <button
                           type="button"
                           onClick={() => speakWord(item.word)}
                           aria-label={isZh ? `朗读 ${item.word}` : `Listen to ${item.word}`}
                           title={isZh ? '朗读发音' : 'Listen'}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] border border-[var(--hairline)] text-[var(--ink-stone)] transition-colors hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer"
                         >
                           <Volume2 className="h-3.5 w-3.5" />
                         </button>
@@ -805,21 +833,21 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
                           type="button"
                           disabled={savingId === item.id}
                           onClick={() => void handlePushToFsrs(item)}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg bg-[var(--qi-bronze)] px-2.5 text-[11px] font-medium text-white hover:bg-[var(--qi-bronze-hover)] disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                          className="inline-flex h-7 items-center gap-1 rounded-[4px] bg-[var(--accent-brass)] px-2.5 text-[11px] font-medium text-[var(--i2-on-brand)] transition-colors hover:bg-[var(--accent-brass-hover)] disabled:opacity-50 cursor-pointer whitespace-nowrap"
                         >
                           {savingId === item.id ? (
                             <Loader2 className="h-3 w-3 animate-spin" />
                           ) : (
                             <Layers className="h-3 w-3" />
                           )}
-                          <span>{isZh ? '加入 FSRS 复习' : 'Add to FSRS'}</span>
+                          <span>{isZh ? '入卡' : 'FSRS'}</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => handleDismiss(item.id)}
                           aria-label={isZh ? '移除' : 'Dismiss'}
                           title={isZh ? '忽略' : 'Dismiss'}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--qi-border)] text-[var(--qi-ink-subtle)] hover:bg-[var(--qi-surface)] hover:text-[var(--qi-ink)] cursor-pointer"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-[4px] text-[var(--ink-archive)] transition-colors hover:text-[var(--ink-primary)] cursor-pointer"
                         >
                           <X className="h-3.5 w-3.5" />
                         </button>
@@ -833,51 +861,59 @@ export const LanguageMasteryDashboard: React.FC<LanguageMasteryDashboardProps> =
         </section>
       </div>
 
-      {/* 3. QUICK LAUNCH STUDIO GRID */}
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <div>
-            <h2 className="qh-serif text-base font-semibold text-[var(--qi-ink)]">
-              {isZh ? '全场景训练工坊' : 'Flagship Learning Studios'}
+      {/* 4. OPEN 3-COLUMN HAIRLINE-RULED STUDIO INDEX (01–06) */}
+      <section className="pt-2">
+        <div className="mb-3 flex items-baseline justify-between gap-4">
+          <div className="flex items-baseline gap-3">
+            <h2 className="atelier-serif-zh text-[17px] font-medium text-[var(--ink-primary)]">
+              {isZh ? '工坊索引' : 'Studio Index'}
             </h2>
-            <p className="text-xs text-[var(--qi-ink-muted)]">
-              {isZh ? '一键直达口语陪练、情景实战、跟读实验室、词根拆解与 FSRS 词卡' : 'Launch any studio directly from your Mastery Hub'}
-            </p>
+            <span className="atelier-mono text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+              01 — 06
+            </span>
           </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('intel')}
+            className="inline-flex items-center gap-1 text-[12px] text-[var(--ink-stone)] transition-colors hover:text-[var(--accent-brass)] cursor-pointer"
+          >
+            <span>{isZh ? '深度学习台（11 专项）' : 'Study Desk (11 Modules)'}</span>
+            <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {studioCards.map((card) => {
-            const Icon = card.icon;
-            return (
-              <button
-                key={card.id}
-                type="button"
-                onClick={() => onNavigateTab(card.id)}
-                className="group qi-card flex flex-col justify-between p-4 text-start transition hover:border-[var(--qi-bronze)] cursor-pointer"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] text-[var(--qi-bronze)] group-hover:border-[var(--qi-bronze)] transition-colors">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    {card.badge && (
-                      <span className="rounded-full bg-[var(--qi-surface-warm)] border border-[var(--qi-bronze)]/35 px-2 py-0.5 text-[10.5px] font-semibold text-[var(--qi-bronze)] tabular-nums">
-                        {card.badge}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-8 border-t border-[var(--hairline)]">
+          {studioIndex.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onNavigateTab(item.id)}
+              className="group flex items-start justify-between gap-4 border-b border-[var(--hairline)] py-4 text-start transition-colors cursor-pointer"
+            >
+              <div className="flex items-start gap-3.5 min-w-0">
+                <span className="atelier-mono pt-0.5 text-[11px] font-medium text-[var(--accent-brass)]">
+                  {item.num}
+                </span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <h3 className="atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-brass)]">
+                      {item.title}
+                    </h3>
+                    {item.meta && (
+                      <span className="inline-flex items-center gap-1 atelier-mono text-[9.5px] uppercase tracking-[0.14em] text-[var(--accent-vermilion)]">
+                        <span className="atelier-vermilion-dot is-active" />
+                        {item.meta}
                       </span>
                     )}
                   </div>
-                  <h3 className="mt-3 text-sm font-semibold text-[var(--qi-ink)] group-hover:text-[var(--qi-bronze)] transition-colors">
-                    {card.title}
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--qi-ink-muted)]">{card.subtitle}</p>
+                  <p className="mt-1 text-[12px] leading-relaxed text-[var(--ink-stone)]">
+                    {item.subtitle}
+                  </p>
                 </div>
-                <div className="mt-3 inline-flex items-center gap-1 text-[11px] font-medium text-[var(--qi-bronze)]">
-                  <span>{isZh ? '立即进入' : 'Open Studio'}</span>
-                  <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </button>
-            );
-          })}
+              </div>
+              <ArrowUpRight className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-archive)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--accent-brass)]" />
+            </button>
+          ))}
         </div>
       </section>
     </div>

@@ -9,9 +9,11 @@ import {
   Languages,
   MessageCircle,
   Monitor,
+  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Sun,
   UserRound,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -27,6 +29,8 @@ interface Props {
   flushTop?: boolean;
   onOpenPrivateSpace?: () => void;
   onOpenPersonalOs?: () => void;
+  theme?: 'light' | 'dark';
+  onToggleTheme?: () => void;
   wifeNames?: boolean;
   hideCommunication?: boolean;
   hideBrowser?: boolean;
@@ -78,6 +82,8 @@ export const DesktopSidebar: React.FC<Props> = ({
   hideBrowser = false,
   onOpenPrivateSpace,
   onOpenPersonalOs,
+  theme = 'dark',
+  onToggleTheme,
 }) => {
   const inkState = useAtelierInkState();
   if (hidden) return null;
@@ -99,15 +105,21 @@ export const DesktopSidebar: React.FC<Props> = ({
         onClick={() => onSelectTab(item.tab)}
         className={`group relative flex w-full items-center ${
           collapsed ? 'justify-center px-0 h-10' : 'gap-3 px-3.5 h-10'
-        } rounded-[8px] text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
+        } rounded-[6px] text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
           active
-            ? 'text-[var(--ink-primary)] font-medium bg-[#141413]/[0.065]'
-            : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[#141413]/[0.035]'
+            ? 'text-[var(--ink-primary)] font-medium bg-[var(--i2-fill)]'
+            : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)]'
         }`}
       >
+        {active && (
+          <span
+            aria-hidden="true"
+            className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-[var(--accent-brass)]"
+          />
+        )}
         <Icon
           className={`h-[17px] w-[17px] shrink-0 stroke-[1.55] transition-colors ${
-            active ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-stone)]/85 group-hover:text-[var(--ink-primary)]'
+            active ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-stone)]/80 group-hover:text-[var(--ink-primary)]'
           }`}
         />
         {!collapsed && <span className="truncate whitespace-nowrap tracking-[0.015em]">{label}</span>}
@@ -201,8 +213,41 @@ export const DesktopSidebar: React.FC<Props> = ({
         </div>
       </nav>
 
-      {/* Bottom Account + Expand Rail Trigger */}
+      {/* Bottom Account + Theme Switch + Expand Rail Trigger */}
       <div className="border-t border-[var(--hairline)] px-2.5 py-2.5 space-y-0.5">
+        {onToggleTheme && (
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={theme === 'dark' ? (lang === 'en' ? 'Switch to Warm Parchment' : '切换古籍宣纸浅色') : (lang === 'en' ? 'Switch to Noir Obsidian' : '切换玄墨曜石深色')}
+            className={`group relative flex w-full items-center ${
+              collapsed ? 'justify-center px-0 h-10' : 'gap-3 px-3.5 h-10'
+            } rounded-[6px] text-[13px] text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-[var(--i2-fill)] transition-colors duration-150 cursor-pointer focus-visible:outline-none`}
+          >
+            {theme === 'dark' ? (
+              <Sun className="h-[16px] w-[16px] shrink-0 stroke-[1.5]" />
+            ) : (
+              <Moon className="h-[16px] w-[16px] shrink-0 stroke-[1.5]" />
+            )}
+            {!collapsed && (
+              <span className="truncate whitespace-nowrap tracking-[0.015em]">
+                {theme === 'dark'
+                  ? (lang === 'en' ? 'Parchment Mode' : lang === 'ar' ? 'ورق عتيق' : '宣纸浅色')
+                  : (lang === 'en' ? 'Noir Obsidian' : lang === 'ar' ? 'سبج داكن' : '玄墨曜石')}
+              </span>
+            )}
+            {collapsed && (
+              <span
+                role="tooltip"
+                className="pointer-events-none absolute left-full ml-3 z-50 whitespace-nowrap rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-[12px] tracking-[0.02em] text-[var(--ink-primary)] shadow-[0_8px_24px_rgba(0,0,0,0.3)] opacity-0 translate-x-[-4px] transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0"
+              >
+                {theme === 'dark'
+                  ? (lang === 'en' ? 'Warm Parchment' : '切换宣纸浅色')
+                  : (lang === 'en' ? 'Noir Obsidian' : '切换玄墨曜石')}
+              </span>
+            )}
+          </button>
+        )}
         {ACCOUNT_ITEMS.map(renderItem)}
         {collapsed && (
           <button

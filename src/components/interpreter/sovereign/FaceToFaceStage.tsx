@@ -90,20 +90,20 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
   const pulseScale = isRecording && !isPaused ? 1 + Math.min(0.24, audioLevel * 1.1) : 1;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--nh-canvas,#F4F3EE)]">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[var(--bg-paper)]">
       {/* TOP HALF — Rotated 180° for the person sitting across the table */}
       <section
         aria-label={copy.facePartnerLabel}
-        className="flex-1 min-h-0 rotate-180 flex flex-col justify-between px-5 sm:px-10 py-5 sm:py-7 bg-[var(--nh-surface,#FAF9F5)]/85 border-t border-[var(--nh-border,#E4E1D8)] select-text"
+        className="flex-1 min-h-0 rotate-180 flex flex-col justify-between px-5 sm:px-10 py-5 sm:py-7 bg-[var(--bg-elevated)]/85 border-t border-[var(--hairline)] select-text"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#141413]/[0.06] text-[var(--ink-primary,#141413)]">
+            <span className="px-2.5 py-0.5 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] text-[11px] font-medium text-[var(--ink-primary)]">
               {copy.facePartnerLabel} · {partnerLangLabel}
             </span>
             {(partnerSpeaking || autoListening) && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-vermilion,#C04A38)]">
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-vermilion,#C04A38)] animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-vermilion)]">
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-vermilion)] animate-pulse" />
                 <span>{copy.faceListeningNow}</span>
               </span>
             )}
@@ -113,7 +113,7 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
             <button
               type="button"
               onClick={() => onSpeakText(partnerPrimary, partnerLangCode, 'B')}
-              className="h-8 px-2.5 rounded-full border border-[var(--nh-border,#DDD9CE)] text-[11.5px] font-medium text-[var(--ink-stone,#5E5C56)] hover:text-[var(--ink-primary,#141413)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-2.5 rounded-[7px] border border-[var(--hairline-strong)] text-[11.5px] font-medium text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:border-[var(--accent-brass)]/40 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Volume2 className="w-3.5 h-3.5" />
               <span>{copy.speak}</span>
@@ -126,28 +126,28 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
             <div className="max-w-3xl space-y-2.5">
               <p
                 dir={partnerPrimaryRtl ? 'rtl' : 'ltr'}
-                className={`whitespace-pre-wrap break-words text-[var(--ink-primary,#141413)] ${
+                className={`whitespace-pre-wrap break-words text-[var(--ink-primary)] ${
                   partnerPrimaryRtl
                     ? 'atelier-arabic text-[28px] sm:text-[36px] font-bold leading-[1.65]'
-                    : 'text-[24px] sm:text-[32px] font-semibold leading-[1.4]'
+                    : 'text-[24px] sm:text-[32px] font-medium leading-[1.4]'
                 }`}
               >
                 {partnerPrimary}
                 {latestPara?.isLiveStreaming && (
-                  <span className="ml-1.5 inline-block h-[0.78em] w-[2px] align-middle bg-[var(--accent-vermilion,#C04A38)] animate-pulse" />
+                  <span className="ml-1.5 inline-block h-[0.78em] w-[2px] align-middle bg-[var(--accent-vermilion)] animate-pulse" />
                 )}
               </p>
               {partnerSecondary && (
                 <p
                   dir={hasArabicScript(partnerSecondary) ? 'rtl' : 'ltr'}
-                  className="text-[14px] sm:text-[15.5px] text-[var(--ink-stone,#6B6860)] leading-relaxed"
+                  className="text-[14px] sm:text-[15.5px] text-[var(--ink-stone)] leading-relaxed"
                 >
                   {partnerSecondary}
                 </p>
               )}
             </div>
           ) : (
-            <p className="text-[15px] text-[var(--ink-stone,#6B6860)] max-w-md">{copy.faceEmptyPartner}</p>
+            <p className="text-[15px] text-[var(--ink-stone)] max-w-md">{copy.faceEmptyPartner}</p>
           )}
         </div>
 
@@ -155,10 +155,10 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
           <button
             type="button"
             onClick={() => onTapSpeakSide('partner')}
-            className={`relative h-11 px-6 rounded-full text-[13px] font-semibold inline-flex items-center gap-2 transition-all cursor-pointer shadow-sm ${
+            className={`relative h-10 px-5 rounded-[8px] text-[13px] font-medium inline-flex items-center gap-2 transition-all cursor-pointer ${
               partnerSpeaking
-                ? 'bg-[var(--accent-vermilion,#C04A38)] text-white'
-                : 'bg-[#141413] text-[#FAF9F5] hover:opacity-90'
+                ? 'bg-[var(--accent-vermilion)] text-[#F8F3EC]'
+                : 'bg-[var(--bg-console)] border border-[var(--hairline-strong)] text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--accent-brass)]'
             }`}
           >
             {partnerSpeaking ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
@@ -168,23 +168,23 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
       </section>
 
       {/* CENTER DIVIDER — Live Acoustic Meter & Direction Swap */}
-      <div className="relative h-11 shrink-0 border-y border-[var(--nh-border-strong,#D5D1C5)] bg-[var(--nh-surface-muted,#ECE9E0)]/95 px-4 flex items-center justify-between gap-3 z-10">
-        <div className="flex items-center gap-2 text-[11.5px] font-medium text-[var(--ink-stone,#5E5C56)] truncate">
+      <div className="relative h-11 shrink-0 border-y border-[var(--hairline-strong)] bg-[var(--bg-console)]/95 px-4 flex items-center justify-between gap-3 z-10">
+        <div className="flex items-center gap-2 text-[11.5px] font-medium text-[var(--ink-stone)] truncate">
           <span
             className={`w-2 h-2 rounded-full transition-transform ${
-              isRecording && !isPaused ? 'bg-[var(--accent-vermilion,#C04A38)]' : 'bg-[#A8A49B]'
+              isRecording && !isPaused ? 'bg-[var(--accent-vermilion)]' : 'bg-[var(--accent-brass)]/70'
             }`}
             style={{ transform: `scale(${pulseScale})` }}
           />
           <span className="truncate">
-            {statusMessage || `${partnerLangLabel} ↔ ${myLangLabel}`}
+            {statusMessage || `${partnerLangLabel} ⇄ ${myLangLabel}`}
           </span>
         </div>
 
         <button
           type="button"
           onClick={onSwapLanguages}
-          className="h-7 px-3 rounded-full border border-[var(--nh-border-strong,#CFCBC0)] bg-[var(--nh-surface,#FAF9F5)] text-[11.5px] font-medium text-[var(--ink-primary,#141413)] hover:border-[var(--accent-vermilion,#C04A38)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+          className="h-7 px-3 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[11.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--accent-brass)] inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
         >
           <ArrowLeftRight className="w-3.5 h-3.5" />
           <span>{copy.swapLanguages}</span>
@@ -198,12 +198,12 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[var(--accent-vermilion,#C04A38)]/12 text-[var(--accent-vermilion,#C04A38)]">
+            <span className="px-2.5 py-0.5 rounded-[6px] border border-[var(--accent-brass)]/30 bg-[var(--accent-brass-soft)] text-[11px] font-medium text-[var(--accent-brass)]">
               {copy.faceMeLabel} · {myLangLabel}
             </span>
             {(meSpeaking || autoListening) && (
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-vermilion,#C04A38)]">
-                <span className="w-2 h-2 rounded-full bg-[var(--accent-vermilion,#C04A38)] animate-pulse" />
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--accent-vermilion)]">
+                <span className="w-2 h-2 rounded-full bg-[var(--accent-vermilion)] animate-pulse" />
                 <span>{copy.faceListeningNow}</span>
               </span>
             )}
@@ -213,7 +213,7 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
             <button
               type="button"
               onClick={() => onSpeakText(mePrimary, myLangCode, 'A')}
-              className="h-8 px-2.5 rounded-full border border-[var(--nh-border,#DDD9CE)] text-[11.5px] font-medium text-[var(--ink-stone,#5E5C56)] hover:text-[var(--ink-primary,#141413)] inline-flex items-center gap-1.5 cursor-pointer"
+              className="h-8 px-2.5 rounded-[7px] border border-[var(--hairline-strong)] text-[11.5px] font-medium text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:border-[var(--accent-brass)]/40 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <Volume2 className="w-3.5 h-3.5" />
               <span>{copy.speak}</span>
@@ -226,28 +226,28 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
             <div className="max-w-3xl space-y-2.5">
               <p
                 dir={mePrimaryRtl ? 'rtl' : 'ltr'}
-                className={`whitespace-pre-wrap break-words text-[var(--ink-primary,#141413)] ${
+                className={`whitespace-pre-wrap break-words text-[var(--ink-primary)] ${
                   mePrimaryRtl
                     ? 'atelier-arabic text-[28px] sm:text-[36px] font-bold leading-[1.65]'
-                    : 'text-[24px] sm:text-[32px] font-semibold leading-[1.4]'
+                    : 'text-[24px] sm:text-[32px] font-medium leading-[1.4]'
                 }`}
               >
                 {mePrimary}
                 {latestPara?.isLiveStreaming && (
-                  <span className="ml-1.5 inline-block h-[0.78em] w-[2px] align-middle bg-[var(--accent-vermilion,#C04A38)] animate-pulse" />
+                  <span className="ml-1.5 inline-block h-[0.78em] w-[2px] align-middle bg-[var(--accent-vermilion)] animate-pulse" />
                 )}
               </p>
               {meSecondary && (
                 <p
                   dir={hasArabicScript(meSecondary) ? 'rtl' : 'ltr'}
-                  className="text-[14px] sm:text-[15.5px] text-[var(--ink-stone,#6B6860)] leading-relaxed"
+                  className="text-[14px] sm:text-[15.5px] text-[var(--ink-stone)] leading-relaxed"
                 >
                   {meSecondary}
                 </p>
               )}
             </div>
           ) : (
-            <p className="text-[15px] text-[var(--ink-stone,#6B6860)] max-w-md">{copy.faceEmptyMe}</p>
+            <p className="text-[15px] text-[var(--ink-stone)] max-w-md">{copy.faceEmptyMe}</p>
           )}
         </div>
 
@@ -255,10 +255,10 @@ export const FaceToFaceStage: React.FC<FaceToFaceStageProps> = ({
           <button
             type="button"
             onClick={() => onTapSpeakSide('me')}
-            className={`relative h-11 px-6 rounded-full text-[13px] font-semibold inline-flex items-center gap-2 transition-all cursor-pointer shadow-sm ${
+            className={`relative h-10 px-5 rounded-[8px] text-[13px] font-medium inline-flex items-center gap-2 transition-all cursor-pointer ${
               meSpeaking
-                ? 'bg-[var(--accent-vermilion,#C04A38)] text-white'
-                : 'bg-[var(--nh-signal,#0071E3)] text-white hover:opacity-92'
+                ? 'bg-[var(--accent-vermilion)] text-[#F8F3EC]'
+                : 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] hover:opacity-92'
             }`}
           >
             {meSpeaking ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}

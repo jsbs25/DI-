@@ -283,7 +283,7 @@ export function highlightCodeBody(code: string, lang: string): React.ReactNode[]
 
     if (comment) {
       nodes.push(
-        <span key={k++} className="italic text-[#7E8591]">
+        <span key={k++} className="italic text-[#7C7469]">
           {comment}
         </span>
       );
@@ -292,56 +292,60 @@ export function highlightCodeBody(code: string, lang: string): React.ReactNode[]
       const rest = code.slice(CODE_TOKEN_RE.lastIndex);
       if (isJson && /^\s*:/.test(rest)) {
         nodes.push(
-          <span key={k++} className="text-[#7CC4FA]">
+          <span key={k++} className="text-[#D8B67D]">
             {str}
           </span>
         );
       } else {
         nodes.push(
-          <span key={k++} className="text-[#A3D98C]">
+          <span key={k++} className="text-[#9BB08E]">
             {str}
           </span>
         );
       }
     } else if (decorator) {
       nodes.push(
-        <span key={k++} className="text-[#E5C07B]">
+        <span key={k++} className="text-[#D8B67D]">
           {decorator}
         </span>
       );
     } else if (tag) {
       nodes.push(
-        <span key={k++} className="text-[#E06C75]">
+        <span key={k++} className="text-[#D88A6B]">
           {tag}
         </span>
       );
     } else if (num) {
       nodes.push(
-        <span key={k++} className="text-[#E6A972]">
+        <span key={k++} className="text-[#D88A6B]">
           {num}
         </span>
       );
     } else if (ident) {
       if (CODE_KEYWORDS.has(ident) || (supportsDashComment && CODE_KEYWORDS.has(ident.toUpperCase()))) {
         nodes.push(
-          <span key={k++} className="font-medium text-[#D29BFF]">
+          <span key={k++} className="font-medium text-[#D8B67D]">
             {ident}
           </span>
         );
       } else if (CODE_TYPES.has(ident) || /^[A-Z][A-Za-z0-9_]*$/.test(ident)) {
         nodes.push(
-          <span key={k++} className="text-[#E5C07B]">
+          <span key={k++} className="text-[#D8B67D]/90">
             {ident}
           </span>
         );
       } else if (code[CODE_TOKEN_RE.lastIndex] === '(') {
         nodes.push(
-          <span key={k++} className="text-[#7CC4FA]">
+          <span key={k++} className="text-[#EDE7DC]">
             {ident}
           </span>
         );
       } else {
-        nodes.push(ident);
+        nodes.push(
+          <span key={k++} className="text-[#EDE7DC]">
+            {ident}
+          </span>
+        );
       }
     } else {
       nodes.push(full);

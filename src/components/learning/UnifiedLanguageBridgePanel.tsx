@@ -19,7 +19,6 @@ import {
   Mic,
   Search,
   ShieldCheck,
-  Sparkles,
   Volume2,
   X,
 } from 'lucide-react';
@@ -613,17 +612,16 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
   return (
     <div dir={isAr ? 'rtl' : 'ltr'} className="space-y-6">
       {/* Row 0: LIVE ARABIC MORPHOLOGY & ROOT ANALYZER */}
-      <section className="qi-card p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--qi-border)] pb-4">
+      <section className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-5 sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--hairline)] pb-4">
           <div>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--qi-bronze)]">
-              <Sparkles className="h-3.5 w-3.5" />
+            <div className="atelier-mono flex flex-wrap items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--accent-brass)]">
               <span>{isZh ? '实时阿拉伯语形态与词根实验室' : 'Live Arabic Morphology & Root Lab'}</span>
-              <span className="rounded-full border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-2 py-0.5 text-[10px] font-medium tracking-normal text-[var(--qi-ink-muted)]">
+              <span className="rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-2 py-0.5 text-[10px] font-medium tracking-normal text-[var(--ink-stone)]">
                 {analysisSource === 'server' ? 'ONE-ULI Live' : isZh ? '本地形态引擎' : 'Offline Fallback'}
               </span>
             </div>
-            <h2 className="mt-1 text-lg font-semibold text-[var(--qi-ink)]">
+            <h2 className="atelier-serif-zh mt-1.5 text-lg font-medium text-[var(--ink-primary)]">
               {isZh ? '三辅音词根 (جذر)、词型 (وزن) 与约旦口语↔标准语平行拆解' : 'Triliteral Root, Pattern (Wazn) & MSA ↔ Levantine Analyzer'}
             </h2>
           </div>
@@ -631,10 +629,10 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
           <button
             type="button"
             onClick={() => setLocalHarakat((v) => !v)}
-            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition cursor-pointer ${
+            className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-3 text-xs font-medium transition cursor-pointer ${
               localHarakat
-                ? 'border-[var(--qi-bronze)] bg-[var(--qi-surface-warm)] text-[var(--qi-bronze)]'
-                : 'border-[var(--qi-border)] text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)]'
+                ? 'border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                : 'border-[var(--hairline-strong)] bg-transparent text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)]'
             }`}
           >
             <span className="atelier-arabic text-sm leading-none">تشكيل</span>
@@ -657,12 +655,12 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
             value={analyzerInput}
             onChange={(e) => setAnalyzerInput(e.target.value)}
             placeholder={isZh ? '输入任意阿拉伯语单词或句子（支持 MSA 与约旦/黎凡特口语）…' : 'Type any Arabic word or sentence (MSA or Jordanian/Levantine)…'}
-            className="atelier-arabic min-h-[46px] flex-1 rounded-xl border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-4 text-lg text-[var(--qi-ink)] outline-none focus:border-[var(--qi-bronze)]"
+            className="atelier-arabic min-h-[46px] flex-1 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-4 text-lg text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] outline-none focus:border-[var(--accent-brass)]"
           />
           <button
             type="submit"
             disabled={analyzing || !analyzerInput.trim()}
-            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--qi-bronze)] px-5 text-xs font-semibold text-white transition hover:bg-[var(--qi-bronze-hover)] disabled:opacity-50 cursor-pointer"
+            className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-[6px] bg-[var(--accent-brass)] px-5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--accent-brass-hover)] disabled:opacity-50 cursor-pointer"
           >
             {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
             <span>{isZh ? '即时拆解形态' : 'Analyze Morphology'}</span>
@@ -670,7 +668,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
         </form>
 
         <div className="mt-3 flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-[var(--qi-ink-muted)]">{isZh ? '一键示例：' : 'Examples:'}</span>
+          <span className="text-[11px] text-[var(--ink-archive)]">{isZh ? '一键示例：' : 'Examples:'}</span>
           {QUICK_ANALYZE_SAMPLES.map((sample) => (
             <button
               key={sample.text}
@@ -679,7 +677,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 setAnalyzerInput(sample.text);
                 void runArabicAnalysis(sample.text);
               }}
-              className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-2.5 py-1 text-xs text-[var(--qi-ink)] transition hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+              className="rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-console)] px-2.5 py-1 text-xs text-[var(--ink-stone)] transition hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer"
             >
               {isZh ? sample.labelZh : sample.labelEn}
             </button>
@@ -690,20 +688,20 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
         {analysis && (
           <div className="mt-5 space-y-4">
             {/* Dialect + MSA Parallel Normalization Strip */}
-            <div className="rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-4">
+            <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-md bg-[var(--qi-ink)] px-2 py-0.5 text-[11px] font-medium text-[var(--qi-surface)]">
+                  <span className="rounded-[4px] bg-[var(--accent-brass)] px-2 py-0.5 text-[11px] font-medium text-[var(--i2-on-brand)]">
                     {isZh ? '识别语域：' : 'Register: '}
                     {analysis.usir.detectedDialect || 'MSA'}
                   </span>
-                  <span className="text-xs text-[var(--qi-ink-muted)] tabular-nums">
+                  <span className="atelier-mono text-xs text-[var(--ink-stone)] tabular-nums">
                     {isZh
                       ? `置信度 ${Math.round((analysis.usir.dialectConfidence || 0.8) * 100)}%`
                       : `Confidence ${Math.round((analysis.usir.dialectConfidence || 0.8) * 100)}%`}
                   </span>
                   {analysis.usir.negation?.hasNegation && (
-                    <span className="rounded-md border border-[var(--qi-bronze)]/40 px-2 py-0.5 text-[11px] text-[var(--qi-bronze)]">
+                    <span className="rounded-[4px] border border-[var(--accent-brass)]/40 px-2 py-0.5 text-[11px] text-[var(--accent-brass)]">
                       {isZh ? '含否定结构' : 'Negation detected'}
                     </span>
                   )}
@@ -712,16 +710,16 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                   <button
                     type="button"
                     onClick={() => speakArabic(analysis.msaContrastive.originalText)}
-                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] px-2.5 text-xs text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] cursor-pointer"
+                    className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2.5 text-xs text-[var(--ink-primary)] hover:border-[var(--accent-brass)] cursor-pointer"
                   >
-                    <Volume2 className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
+                    <Volume2 className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                     <span>{isZh ? '朗读原句' : 'Listen Original'}</span>
                   </button>
                   {analysis.msaContrastive.changed && (
                     <button
                       type="button"
                       onClick={() => speakArabic(analysis.msaContrastive.msaNormalizedText)}
-                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--qi-bronze)]/50 bg-[var(--qi-surface)] px-2.5 text-xs font-medium text-[var(--qi-bronze)] hover:bg-[var(--qi-bronze)] hover:text-white transition cursor-pointer"
+                      className="inline-flex h-8 items-center gap-1 rounded-[4px] border border-[var(--accent-brass)]/50 bg-[var(--bg-elevated)] px-2.5 text-xs font-medium text-[var(--accent-brass)] hover:bg-[var(--accent-brass)] hover:text-[var(--i2-on-brand)] transition cursor-pointer"
                     >
                       <Volume2 className="h-3.5 w-3.5" />
                       <span>{isZh ? '朗读标准语' : 'Listen MSA'}</span>
@@ -731,19 +729,19 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
               </div>
 
               <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-                <div className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] p-3">
-                  <p className="text-[11px] font-medium text-[var(--qi-ink-muted)]">
+                <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3">
+                  <p className="text-[11px] font-medium text-[var(--ink-stone)]">
                     {isZh ? '输入原文' : 'Original Text'}
                   </p>
-                  <p dir="rtl" lang="ar" className="atelier-arabic mt-1 text-xl leading-[2.0] text-[var(--qi-ink)]">
+                  <p dir="rtl" lang="ar" className="atelier-arabic mt-1 text-xl leading-[2.0] text-[var(--ink-primary)]">
                     {formatAr(analysis.msaContrastive.originalText)}
                   </p>
                 </div>
-                <div className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] p-3">
-                  <p className="text-[11px] font-medium text-[var(--qi-bronze)]">
+                <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3">
+                  <p className="text-[11px] font-medium text-[var(--accent-brass)]">
                     {isZh ? '现代标准语平行转换 (MSA Parallel)' : 'MSA Parallel Normalization'}
                   </p>
-                  <p dir="rtl" lang="ar" className="atelier-arabic mt-1 text-xl leading-[2.0] text-[var(--qi-ink)]">
+                  <p dir="rtl" lang="ar" className="atelier-arabic mt-1 text-xl leading-[2.0] text-[var(--ink-primary)]">
                     {formatAr(analysis.msaContrastive.msaNormalizedText)}
                   </p>
                 </div>
@@ -754,16 +752,16 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                   {analysis.msaContrastive.replacements.map((rep, idx) => (
                     <span
                       key={`${rep.colloquial}-${idx}`}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface)] px-2.5 py-1 text-xs"
+                      className="inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2.5 py-1 text-xs"
                     >
-                      <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--qi-ink)]">
+                      <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--ink-primary)]">
                         {formatAr(rep.colloquial)}
                       </bdi>
-                      <span className="text-[var(--qi-ink-muted)]">→</span>
-                      <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--qi-bronze)]">
+                      <span className="text-[var(--ink-archive)]">→</span>
+                      <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--accent-brass)]">
                         {formatAr(rep.msa)}
                       </bdi>
-                      <span className="text-[11px] text-[var(--qi-ink-muted)]">({rep.chineseGloss})</span>
+                      <span className="text-[11px] text-[var(--ink-stone)]">({rep.chineseGloss})</span>
                     </span>
                   ))}
                 </div>
@@ -779,23 +777,23 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 return (
                   <div
                     key={`${tokenKey}-${idx}`}
-                    className="flex flex-col justify-between rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-3.5"
+                    className="flex flex-col justify-between rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-3.5"
                   >
                     <div>
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <div dir="rtl" lang="ar" className="atelier-arabic text-2xl font-semibold leading-[1.85] text-[var(--qi-ink)]">
+                          <div dir="rtl" lang="ar" className="atelier-arabic text-2xl font-semibold leading-[1.85] text-[var(--ink-primary)]">
                             {formatAr(token.diacritizedHint || token.surface)}
                           </div>
                           {g2pVal && (
-                            <p className="font-mono text-[11px] text-[var(--qi-bronze)]">/{g2pVal}/</p>
+                            <p className="font-mono text-[11px] text-[var(--accent-brass)]">/{g2pVal}/</p>
                           )}
                         </div>
                         <button
                           type="button"
                           onClick={() => speakArabic(token.diacritizedHint || token.surface)}
                           aria-label={isZh ? '朗读单词' : 'Speak token'}
-                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer"
                         >
                           <Volume2 className="h-3.5 w-3.5" />
                         </button>
@@ -803,52 +801,52 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
 
                       <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
                         {token.root && (
-                          <span className="rounded-md bg-[var(--qi-ink)] px-2 py-0.5 font-medium text-[var(--qi-surface)]">
+                          <span className="rounded-[4px] bg-[var(--accent-brass-soft)] border border-[var(--accent-brass)]/35 px-2 py-0.5 font-medium text-[var(--accent-brass)]">
                             {isZh ? 'جذر 词根: ' : 'Root: '}
                             <bdi dir="rtl">{token.root}</bdi>
                           </span>
                         )}
                         {token.patternWazn && (
-                          <span className="rounded-md border border-[var(--qi-bronze)]/40 bg-[var(--qi-surface)] px-2 py-0.5 font-medium text-[var(--qi-bronze)]">
+                          <span className="rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 font-medium text-[var(--ink-primary)]">
                             {isZh ? 'وزن 词型: ' : 'Wazn: '}
                             <bdi dir="rtl">{formatAr(token.patternWazn)}</bdi>
                           </span>
                         )}
                         {token.pos && (
-                          <span className="rounded-md border border-[var(--qi-border)] bg-[var(--qi-surface)] px-2 py-0.5 text-[var(--qi-ink-muted)]">
+                          <span className="rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[var(--ink-stone)]">
                             {token.pos}
                           </span>
                         )}
                       </div>
 
                       {(token.proclitics.length > 0 || token.enclitics.length > 0) && (
-                        <p className="mt-2 text-[11px] text-[var(--qi-ink-muted)]">
+                        <p className="mt-2 text-[11px] text-[var(--ink-stone)]">
                           {isZh ? '词素切分：' : 'Segments: '}
                           {[...token.proclitics, token.stem, ...token.enclitics].filter(Boolean).join(' + ')}
                         </p>
                       )}
 
                       {token.msaEquivalent && (
-                        <p className="mt-1.5 text-xs text-[var(--qi-ink)]">
-                          <span className="text-[var(--qi-ink-muted)]">{isZh ? '标准语对应：' : 'MSA: '}</span>
-                          <bdi dir="rtl" className="atelier-arabic font-semibold text-[var(--qi-bronze)]">
+                        <p className="mt-1.5 text-xs text-[var(--ink-primary)]">
+                          <span className="text-[var(--ink-stone)]">{isZh ? '标准语对应：' : 'MSA: '}</span>
+                          <bdi dir="rtl" className="atelier-arabic font-semibold text-[var(--accent-brass)]">
                             {formatAr(token.msaEquivalent)}
                           </bdi>
                         </p>
                       )}
 
                       {token.homographCandidates && token.homographCandidates.length > 0 && (
-                        <div className="mt-2 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] p-2">
-                          <p className="text-[10.5px] font-semibold text-[var(--qi-ink-muted)]">
+                        <div className="mt-2 rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-2">
+                          <p className="text-[10.5px] font-medium text-[var(--ink-archive)]">
                             {isZh ? '同形异义辨析 (Homographs)' : 'Homograph Notes'}
                           </p>
                           <ul className="mt-1 space-y-0.5 text-[11px]">
                             {token.homographCandidates.slice(0, 3).map((hc, hIdx) => (
                               <li key={hIdx} className="flex items-center justify-between gap-2">
-                                <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--qi-ink)]">
+                                <bdi dir="rtl" className="atelier-arabic text-sm font-semibold text-[var(--ink-primary)]">
                                   {formatAr(hc.diacritized)}
                                 </bdi>
-                                <span className="truncate text-[var(--qi-ink-muted)]">{hc.glossZh}</span>
+                                <span className="truncate text-[var(--ink-stone)]">{hc.glossZh}</span>
                               </li>
                             ))}
                           </ul>
@@ -859,10 +857,10 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                     <button
                       type="button"
                       onClick={() => void saveMorphemeToFsrs(token, g2pVal)}
-                      className={`mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-lg border text-xs font-medium transition cursor-pointer ${
+                      className={`mt-3 inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-[4px] border text-xs font-medium transition cursor-pointer ${
                         isSaved
                           ? 'border-[var(--i2-success)] bg-[var(--i2-success)]/12 text-[var(--i2-success)]'
-                          : 'border-[var(--qi-border-strong)] bg-[var(--qi-surface)] text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)]'
+                          : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)]'
                       }`}
                     >
                       {isSaved ? <Check className="h-3.5 w-3.5" /> : <Layers className="h-3.5 w-3.5" />}
@@ -877,14 +875,14 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
       </section>
 
       {/* Row 1: Personalized Daily Plan + Authorized Cross-Module Data Sharing */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div className="qi-card p-5 lg:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--qi-border)]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        <div className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-5 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[var(--hairline)]">
             <div>
-              <h2 className="text-base font-semibold text-[var(--qi-ink)]">
+              <h2 className="atelier-serif-zh text-base font-medium text-[var(--ink-primary)]">
                 {isZh ? '个性化今日学习计划' : isAr ? 'خطة التعلم اليومية' : 'Personalized Daily Study Plan'}
               </h2>
-              <p className="text-xs text-[var(--qi-ink-muted)] mt-0.5">
+              <p className="text-xs text-[var(--ink-stone)] mt-0.5">
                 {isZh
                   ? `待复习 ${dueCount} · 今日已练 ${reviewedToday} · 已掌握 ${masteredCount}`
                   : `Due ${dueCount} · Practiced ${reviewedToday} · Mastered ${masteredCount}`}
@@ -892,22 +890,22 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
             </div>
           </div>
 
-          <div className="mt-3 divide-y divide-[var(--qi-border)]">
+          <div className="mt-3 divide-y divide-[var(--hairline)]">
             {studyPlan.map((step) => (
               <div key={step.id} className="flex items-center justify-between gap-3 py-3 first:pt-1 last:pb-0">
                 <div className="flex items-start gap-2.5 min-w-0">
                   <span
                     className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
                       step.done
-                        ? 'border-[var(--qi-bronze)] bg-[var(--qi-bronze)] text-white'
-                        : 'border-[var(--qi-border-strong)] text-transparent'
+                        ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                        : 'border-[var(--hairline-strong)] text-transparent'
                     }`}
                   >
                     <Check className="h-3 w-3" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--qi-ink)]">{step.title}</p>
-                    <p className="text-[11px] text-[var(--qi-ink-muted)] qi-tabular">
+                    <p className="text-sm font-medium text-[var(--ink-primary)]">{step.title}</p>
+                    <p className="text-[11px] text-[var(--ink-archive)] qi-tabular">
                       {isZh ? `预计 ${step.minutes} 分钟` : `~${step.minutes} min`}
                     </p>
                   </div>
@@ -915,7 +913,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 <button
                   type="button"
                   onClick={step.action}
-                  className="shrink-0 rounded-lg border border-[var(--qi-border-strong)] bg-[var(--qi-surface-warm)] px-3 py-1.5 text-xs font-medium text-[var(--qi-ink)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] transition-colors cursor-pointer"
+                  className="shrink-0 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-3 py-1.5 text-xs font-medium text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                 >
                   {step.actionLabel}
                 </button>
@@ -925,15 +923,15 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
         </div>
 
         {/* Authorized Cross-Module Bridge */}
-        <div className="qi-card p-5 flex flex-col justify-between gap-4">
+        <div className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-5 flex flex-col justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-[var(--qi-ink)]">
-              <ShieldCheck className="h-4 w-4 text-[var(--qi-bronze)]" />
-              <h2 className="text-sm font-semibold">
+            <div className="flex items-center gap-2 text-[var(--ink-primary)]">
+              <ShieldCheck className="h-4 w-4 text-[var(--accent-brass)]" />
+              <h2 className="atelier-serif-zh text-sm font-medium">
                 {isZh ? '跨模块授权数据共享' : isAr ? 'مشاركة بيانات التعلم المصرح بها' : 'Authorized Learning Sync'}
               </h2>
             </div>
-            <p className="mt-1.5 text-xs leading-relaxed text-[var(--qi-ink-muted)]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-stone)]">
               {isZh
                 ? '仅在您授权后，语言中心才会同步书库生词与实时翻译捕获的词汇。'
                 : 'Language Center only syncs vocabulary from Library and Live Translation with your explicit authorization.'}
@@ -943,13 +941,13 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
               <button
                 type="button"
                 onClick={() => void toggleConsent('shareLibraryWithLanguage')}
-                className="flex w-full items-center justify-between rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 py-2.5 text-left text-xs cursor-pointer"
+                className="flex w-full items-center justify-between rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] px-3 py-2.5 text-left text-xs cursor-pointer"
               >
-                <span className="flex items-center gap-2 font-medium text-[var(--qi-ink)]">
-                  <BookOpen className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
+                <span className="flex items-center gap-2 font-medium text-[var(--ink-primary)]">
+                  <BookOpen className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                   <span>{isZh ? '图书馆查词同步' : 'Library vocabulary sync'}</span>
                 </span>
-                <span className={`font-medium ${consent.shareLibraryWithLanguage ? 'text-[var(--qi-bronze)]' : 'text-[var(--qi-ink-subtle)]'}`}>
+                <span className={`font-medium ${consent.shareLibraryWithLanguage ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-archive)]'}`}>
                   {consent.shareLibraryWithLanguage ? (isZh ? '已开启' : 'On') : (isZh ? '已关闭' : 'Off')}
                 </span>
               </button>
@@ -957,13 +955,13 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
               <button
                 type="button"
                 onClick={() => void toggleConsent('shareTranslationWithLanguage')}
-                className="flex w-full items-center justify-between rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] px-3 py-2.5 text-left text-xs cursor-pointer"
+                className="flex w-full items-center justify-between rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] px-3 py-2.5 text-left text-xs cursor-pointer"
               >
-                <span className="flex items-center gap-2 font-medium text-[var(--qi-ink)]">
-                  <Languages className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
+                <span className="flex items-center gap-2 font-medium text-[var(--ink-primary)]">
+                  <Languages className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                   <span>{isZh ? '实时翻译生词同步' : 'Live Translation sync'}</span>
                 </span>
-                <span className={`font-medium ${consent.shareTranslationWithLanguage ? 'text-[var(--qi-bronze)]' : 'text-[var(--qi-ink-subtle)]'}`}>
+                <span className={`font-medium ${consent.shareTranslationWithLanguage ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-archive)]'}`}>
                   {consent.shareTranslationWithLanguage ? (isZh ? '已开启' : 'On') : (isZh ? '已关闭' : 'Off')}
                 </span>
               </button>
@@ -973,7 +971,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
           <button
             type="button"
             onClick={onStartSpeaking}
-            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--qi-bronze)] px-4 text-xs font-medium text-white hover:bg-[var(--qi-bronze-hover)] transition-colors cursor-pointer"
+            className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-[4px] bg-[var(--accent-brass)] px-4 text-xs font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] transition-colors cursor-pointer"
           >
             <Mic className="h-3.5 w-3.5" />
             <span>{isZh ? '进入 AI 语音纠音训练' : 'Open AI Pronunciation Coach'}</span>
@@ -982,13 +980,13 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
       </div>
 
       {/* Row 2: Arabic Trilateral Root, Verb Conjugation & MSA vs Jordanian/Levantine Dialect */}
-      <div className="qi-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--qi-border)]">
+      <div className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[var(--hairline)]">
           <div>
-            <h2 className="text-base font-semibold text-[var(--qi-ink)]">
+            <h2 className="atelier-serif-zh text-base font-medium text-[var(--ink-primary)]">
               {isZh ? '阿拉伯语三辅音词根、动词变位与口音对照' : isAr ? 'الجذور العربية وتصريف الأفعال واللهجات' : 'Arabic Root, Conjugation & Dialect Matrix'}
             </h2>
-            <p className="text-xs text-[var(--qi-ink-muted)] mt-0.5">
+            <p className="text-xs text-[var(--ink-stone)] mt-0.5">
               {isZh ? '现代标准阿拉伯语 (MSA) 与约旦 / 黎凡特口音并排精解' : 'Modern Standard Arabic (MSA) alongside Jordanian & Levantine usage'}
             </p>
           </div>
@@ -998,10 +996,10 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                 key={entry.root}
                 type="button"
                 onClick={() => setSelectedRootIdx(idx)}
-                className={`min-h-[36px] rounded-lg px-3 text-sm font-semibold transition-colors cursor-pointer ${
+                className={`min-h-[34px] rounded-[4px] px-3 text-sm font-medium transition-colors cursor-pointer ${
                   selectedRootIdx === idx
-                    ? 'bg-[var(--qi-ink)] text-[var(--qi-surface)]'
-                    : 'border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] text-[var(--qi-ink)] hover:border-[var(--qi-bronze)]'
+                    ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                    : 'border border-[var(--hairline)] bg-[var(--bg-console)] text-[var(--ink-primary)] hover:border-[var(--accent-brass)]'
                 }`}
                 dir="rtl"
               >
@@ -1015,19 +1013,19 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
           {/* MSA Derived Forms */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--qi-ink-muted)]">
+              <span className="atelier-mono text-[11px] font-medium uppercase tracking-wider text-[var(--ink-archive)]">
                 {isZh ? '标准语派生词族 (MSA)' : 'MSA Derived Forms'}
               </span>
-              <span className="text-xs text-[var(--qi-bronze)] font-medium">
+              <span className="text-xs text-[var(--accent-brass)] font-medium">
                 {isZh ? currentRoot.coreMeaningZh : currentRoot.coreMeaningEn}
               </span>
             </div>
-            <div className="divide-y divide-[var(--qi-border)] rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)]">
+            <div className="divide-y divide-[var(--hairline)] rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)]">
               {currentRoot.msaForms.map((f) => (
                 <div key={f.arabic} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
                   <div className="min-w-0">
-                    <div className="text-xs text-[var(--qi-ink-muted)]">{f.form} · {f.translit}</div>
-                    <div className="text-xs font-medium text-[var(--qi-ink)] mt-0.5">
+                    <div className="text-xs text-[var(--ink-archive)]">{f.form} · {f.translit}</div>
+                    <div className="text-xs font-medium text-[var(--ink-primary)] mt-0.5">
                       {isZh ? f.meaningZh : f.meaningEn}
                     </div>
                   </div>
@@ -1039,7 +1037,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                       type="button"
                       onClick={() => speakArabic(f.arabic)}
                       aria-label="Play Arabic pronunciation"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--qi-ink-muted)] hover:bg-[var(--qi-surface)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                      className="flex h-8 w-8 items-center justify-center rounded-[4px] text-[var(--ink-stone)] hover:bg-[var(--bg-elevated)] hover:text-[var(--accent-brass)] cursor-pointer"
                     >
                       <Volume2 className="h-3.5 w-3.5" />
                     </button>
@@ -1051,15 +1049,15 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
 
           {/* Jordanian/Levantine Dialect + Conjugation */}
           <div className="space-y-4">
-            <div className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-4">
+            <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[var(--qi-bronze)]">
+                <span className="atelier-mono text-[11px] font-medium uppercase tracking-wider text-[var(--accent-brass)]">
                   {isZh ? '约旦 / 黎凡特口音对照' : 'Jordanian / Levantine'}
                 </span>
                 <button
                   type="button"
                   onClick={() => speakArabic(currentRoot.levantine.exampleAr)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--qi-ink)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--ink-primary)] hover:text-[var(--accent-brass)] cursor-pointer"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
                   <span>{isZh ? '朗读例句' : 'Listen'}</span>
@@ -1068,17 +1066,17 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
               <div dir="rtl" className="atelier-arabic mt-2 text-[22px] leading-[2.0] font-semibold text-[var(--ink-primary)]">
                 {formatAr(currentRoot.levantine.jordanian)}
               </div>
-              <div className="text-xs text-[var(--qi-ink-muted)] mt-0.5">{currentRoot.levantine.translit}</div>
-              <div dir="rtl" className="atelier-arabic mt-3 pt-3 border-t border-[var(--qi-border)] text-[18px] leading-[2.0] font-medium text-[var(--ink-primary)]">
+              <div className="text-xs text-[var(--ink-stone)] mt-0.5">{currentRoot.levantine.translit}</div>
+              <div dir="rtl" className="atelier-arabic mt-3 pt-3 border-t border-[var(--hairline)] text-[18px] leading-[2.0] font-medium text-[var(--ink-primary)]">
                 {formatAr(currentRoot.levantine.exampleAr)}
               </div>
-              <div className="mt-1 text-xs text-[var(--qi-ink-muted)]">
+              <div className="mt-1 text-xs text-[var(--ink-stone)]">
                 {isZh ? currentRoot.levantine.exampleZh : currentRoot.levantine.exampleEn}
               </div>
             </div>
 
-            <div className="rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-4">
-              <div className="text-xs font-semibold uppercase tracking-wider text-[var(--qi-ink-muted)] mb-2.5">
+            <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4">
+              <div className="atelier-mono text-[11px] font-medium uppercase tracking-wider text-[var(--ink-archive)] mb-2.5">
                 {isZh ? '现在时动词变位（标准语 / 口语）' : 'Present Conjugation (MSA / Levantine)'}
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
@@ -1088,8 +1086,8 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                   { pron: isZh ? '他 (هُوَ)' : 'He (huwa)', val: currentRoot.conjugationPresent.huwa },
                   { pron: isZh ? '我们 (نَحْنُ)' : 'We (nahnu)', val: currentRoot.conjugationPresent.nahnu },
                 ].map((row) => (
-                  <div key={row.pron} className="flex items-center justify-between rounded-md bg-[var(--qi-surface)] px-2.5 py-2 border border-[var(--qi-border)]">
-                    <span className="text-[var(--qi-ink-muted)]">{row.pron}</span>
+                  <div key={row.pron} className="flex items-center justify-between rounded-[4px] bg-[var(--bg-elevated)] px-2.5 py-2 border border-[var(--hairline)]">
+                    <span className="text-[var(--ink-stone)]">{row.pron}</span>
                     <bdi dir="rtl" className="atelier-arabic text-[16px] leading-[1.95] font-semibold text-[var(--ink-primary)]">
                       {formatAr(row.val)}
                     </bdi>
@@ -1103,18 +1101,18 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
 
       {/* Row 3: Live Synced Cross-Module Vocabulary Inbox */}
       {captured.length > 0 && (
-        <div className="qi-card p-5">
+        <div className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-[var(--qi-ink)]">
+              <h3 className="atelier-serif-zh text-sm font-medium text-[var(--ink-primary)]">
                 {isZh ? `跨模块同步生词箱（${captured.length}）` : `Synced Cross-Module Vocab Inbox (${captured.length})`}
               </h3>
-              <p className="text-[11px] text-[var(--qi-ink-muted)]">
+              <p className="text-[11px] text-[var(--ink-stone)]">
                 {isZh ? '来自阅读图书馆与实时翻译：可一键朗读或推送入 FSRS 间隔复习。' : 'Captured from Library & Live Translation: play audio or push to FSRS.'}
               </p>
             </div>
             {inboxNotice && (
-              <span className="rounded-lg bg-[var(--i2-success)]/12 px-2.5 py-1 text-xs font-medium text-[var(--i2-success)]">
+              <span className="rounded-[4px] bg-[var(--i2-success)]/12 px-2.5 py-1 text-xs font-medium text-[var(--i2-success)]">
                 {inboxNotice}
               </span>
             )}
@@ -1125,30 +1123,30 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
               return (
                 <div
                   key={item.id}
-                  className="flex flex-col justify-between gap-2.5 rounded-xl border border-[var(--qi-border)] bg-[var(--qi-surface-warm)] p-3"
+                  className="flex flex-col justify-between gap-2.5 rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div
                         dir={isArabicWord ? 'rtl' : 'ltr'}
-                        className={`${isArabicWord ? 'atelier-arabic text-lg leading-[1.8]' : 'text-sm'} font-semibold text-[var(--qi-ink)] truncate`}
+                        className={`${isArabicWord ? 'atelier-arabic text-lg leading-[1.8]' : 'text-sm'} font-semibold text-[var(--ink-primary)] truncate`}
                       >
                         {isArabicWord ? formatAr(item.word) : item.word}
                       </div>
                       {item.meaning && (
-                        <div className="mt-0.5 text-xs text-[var(--qi-ink-muted)] line-clamp-2">{item.meaning}</div>
+                        <div className="mt-0.5 text-xs text-[var(--ink-stone)] line-clamp-2">{item.meaning}</div>
                       )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px]">
-                        <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[var(--qi-ink-muted)] border border-[var(--qi-border)]">
+                        <span className="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[var(--ink-stone)] border border-[var(--hairline)]">
                           {sourceModuleLabel(item.sourceModule, isZh)}
                         </span>
                         {item.root && (
-                          <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[var(--qi-bronze)] border border-[var(--qi-bronze)]/30">
+                          <span className="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[var(--accent-brass)] border border-[var(--accent-brass)]/30">
                             {item.root}
                           </span>
                         )}
                         {item.dialect && (
-                          <span className="rounded bg-[var(--qi-surface)] px-1.5 py-0.5 text-[var(--qi-ink-muted)] border border-[var(--qi-border)]">
+                          <span className="rounded-[4px] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-[var(--ink-stone)] border border-[var(--hairline)]">
                             {item.dialect}
                           </span>
                         )}
@@ -1158,17 +1156,17 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                       type="button"
                       onClick={() => dismissInboxItem(item.id)}
                       aria-label={isZh ? '忽略该词' : 'Dismiss'}
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--qi-ink-subtle)] hover:bg-[var(--qi-surface)] hover:text-[var(--qi-ink)] cursor-pointer"
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-[var(--ink-archive)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)] cursor-pointer"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1.5 pt-1 border-t border-[var(--qi-border)]">
+                  <div className="flex items-center gap-1.5 pt-2 border-t border-[var(--hairline)]">
                     <button
                       type="button"
                       onClick={() => speakArabic(item.word, isArabicWord ? 'ar' : 'en')}
-                      className="inline-flex h-7 items-center gap-1 rounded-lg border border-[var(--qi-border)] bg-[var(--qi-surface)] px-2 text-[11px] font-medium text-[var(--qi-ink-muted)] hover:border-[var(--qi-bronze)] hover:text-[var(--qi-bronze)] cursor-pointer"
+                      className="inline-flex h-7 items-center gap-1 rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] px-2 text-[11px] font-medium text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer"
                     >
                       <Volume2 className="h-3 w-3" />
                       <span>{isZh ? '发音' : 'Audio'}</span>
@@ -1177,7 +1175,7 @@ export const UnifiedLanguageBridgePanel: React.FC<UnifiedLanguageBridgePanelProp
                       type="button"
                       disabled={pushingInboxId === item.id}
                       onClick={() => void pushInboxItemToFsrs(item)}
-                      className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--qi-bronze)] px-2.5 text-[11px] font-medium text-white hover:bg-[var(--qi-bronze-hover)] disabled:opacity-50 cursor-pointer"
+                      className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-[4px] bg-[var(--accent-brass)] px-2.5 text-[11px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] disabled:opacity-50 cursor-pointer"
                     >
                       {pushingInboxId === item.id ? (
                         <Loader2 className="h-3 w-3 animate-spin" />

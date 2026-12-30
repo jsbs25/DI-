@@ -164,19 +164,19 @@ const LiveHomeClock: React.FC<{ lang: Language; timezone: string }> = React.memo
   const clock = useMemo(() => formatClockParts(now, lang, timezone), [now, lang, timezone]);
   return (
     <>
-      <div className="flex items-baseline justify-center gap-1.5 sm:gap-2">
+      <div className="flex items-baseline justify-center gap-2 sm:gap-2.5">
         <time
           dateTime={now.toISOString()}
-          className="atelier-serif atelier-clock-numerals text-[clamp(3.35rem,11vw,5.05rem)] [@media(max-height:790px)]:text-[clamp(2.9rem,8.5vw,4.15rem)] font-normal leading-[0.98] tracking-[0.02em] text-[var(--ink-primary)]"
+          className="atelier-serif atelier-clock-numerals one-metallic-numerals text-[clamp(3.8rem,12vw,6.1rem)] [@media(max-height:790px)]:text-[clamp(3.2rem,8.8vw,4.7rem)] font-normal leading-[0.92] tracking-[0.03em] text-[var(--ink-primary)]"
         >
           {clock.hhmm}
         </time>
-        <span className="atelier-mono text-[clamp(0.95rem,2vw,1.2rem)] font-normal text-[var(--ink-archive)] tabular-nums">
+        <span className="atelier-mono text-[clamp(0.95rem,2vw,1.25rem)] font-normal text-[var(--accent-brass)] tabular-nums">
           :{clock.seconds}
         </span>
       </div>
 
-      <p className="mt-2 [@media(max-height:790px)]:mt-1.5 atelier-serif-zh text-[14px] sm:text-[15px] tracking-[0.05em] text-[var(--ink-stone)]">
+      <p className="mt-2.5 [@media(max-height:790px)]:mt-1.5 atelier-serif-zh text-[14px] sm:text-[15px] tracking-[0.08em] text-[var(--ink-stone)]">
         {clock.dateLine}
       </p>
     </>
@@ -652,6 +652,12 @@ export const OneHome: React.FC<Props> = ({
           aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
           className="flex flex-col items-center text-center select-none"
         >
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 py-1 backdrop-blur-md">
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-brass)] shadow-[0_0_8px_rgba(201,164,107,0.8)]" />
+            <span className="atelier-mono text-[10px] uppercase tracking-[0.18em] text-[var(--ink-stone)]">
+              ONE · SOVEREIGN NEURAL OS
+            </span>
+          </div>
           <LiveHomeClock lang={lang} timezone={geo.timezone} />
 
           <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ink-stone)]">
@@ -686,17 +692,17 @@ export const OneHome: React.FC<Props> = ({
           </div>
         </section>
 
-        {/* 2. Tactile Cotton-Paper Prompt & Unified Search Bar */}
+        {/* 2. Sculpted Obsidian Command & Unified Search Bar */}
         <section
           aria-label={isEn ? 'Ask ONE AI or Search' : 'AI 对话与全站搜索'}
           ref={commandBoxRef}
-          className="relative mt-6 sm:mt-7 [@media(max-height:790px)]:mt-4 w-full max-w-[600px]"
+          className="relative mt-7 sm:mt-8 [@media(max-height:790px)]:mt-5 w-full max-w-[660px]"
         >
           <form
             onSubmit={handleCommandSubmit}
-            className="flex items-center gap-2 sm:gap-2.5 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 pl-3.5 pr-1.5 py-1.5 shadow-[0_1px_2px_rgba(20,20,19,0.03)] focus-within:border-[var(--ink-primary)] focus-within:bg-[#FCFBF8] transition-all"
+            className="one-quantum-beam one-quantum-console flex items-center gap-2.5 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/92 backdrop-blur-xl pl-4 pr-2 py-2 shadow-[0_20px_60px_rgba(0,0,0,0.34)] focus-within:border-[var(--accent-brass)] transition-all"
           >
-            <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--ink-archive)]" aria-hidden="true" />
+            <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" aria-hidden="true" />
             <input
               ref={commandInputRef}
               type="text"
@@ -708,22 +714,22 @@ export const OneHome: React.FC<Props> = ({
             />
             <button
               type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[7px] bg-[var(--ink-primary)] px-3.5 sm:px-4 text-[13px] font-normal tracking-[0.03em] text-[var(--bg-paper)] hover:bg-[#2A2926] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-4 text-[12.5px] font-medium tracking-[0.06em] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <span>{isEn ? 'Ask' : '发问'}</span>
-              <ArrowRight className="h-3.5 w-3.5 stroke-[1.6]" />
+              <ArrowRight className="h-3.5 w-3.5 stroke-[1.75]" />
             </button>
           </form>
 
           {computerRun && (
-            <div className="mt-2.5 flex items-center justify-between gap-2.5 rounded-[9px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 px-3.5 py-2.5 text-[12.5px] shadow-[0_2px_10px_rgba(20,20,19,0.04)]">
+            <div className="mt-2.5 flex items-center justify-between gap-2.5 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[12.5px]">
               <div className="flex min-w-0 items-center gap-2">
                 {computerRun.running ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--ink-primary)]" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-brass)]" />
                 ) : (
                   <span
                     className={`h-2 w-2 shrink-0 rounded-full ${
-                      computerRun.ok ? 'bg-emerald-600' : 'bg-[var(--accent-vermilion)]'
+                      computerRun.ok ? 'bg-[var(--accent-brass)]' : 'bg-[var(--accent-vermilion)]'
                     }`}
                   />
                 )}
@@ -752,17 +758,17 @@ export const OneHome: React.FC<Props> = ({
           )}
 
           {commandFocused && commandInput.trim() && (
-            <div className="absolute inset-x-0 top-[56px] z-40 rounded-[10px] border border-[var(--hairline-strong)] bg-[#FAF9F5] p-1.5 shadow-[0_14px_36px_rgba(20,20,19,0.1)] space-y-1">
+            <div className="atelier-popover absolute inset-x-0 top-[58px] z-40 rounded-[8px] p-1.5 space-y-1">
               <button
                 type="button"
                 onClick={() => dispatchPromptToAi(commandInput)}
-                className="flex w-full items-center justify-between gap-2 rounded-[7px] px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[#141413]/[0.045] hover:bg-[#141413]/[0.08] transition cursor-pointer"
+                className="flex w-full items-center justify-between gap-2 rounded-[6px] px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[var(--accent-brass-soft)] hover:opacity-90 transition cursor-pointer"
               >
                 <span className="flex items-center gap-2 min-w-0 font-medium">
                   {isComputerControlCommand(commandInput) ? (
-                    <Monitor className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                    <Monitor className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" />
                   ) : (
-                    <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                    <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" />
                   )}
                   <span className="truncate">
                     {isComputerControlCommand(commandInput)
@@ -774,7 +780,7 @@ export const OneHome: React.FC<Props> = ({
                         : `发送给 ONE：「${commandInput.trim()}」`}
                   </span>
                 </span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 stroke-[1.5]" />
+                <ArrowRight className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" />
               </button>
 
               {searching ? (
@@ -789,7 +795,7 @@ export const OneHome: React.FC<Props> = ({
                       key={hit.id}
                       type="button"
                       onClick={() => handleSelectSearchHit(hit)}
-                      className="flex w-full items-center justify-between gap-2 rounded-[6px] px-3 py-2 text-left text-[13px] hover:bg-[#141413]/[0.035] transition-colors cursor-pointer"
+                      className="flex w-full items-center justify-between gap-2 rounded-[6px] px-3 py-2 text-left text-[13px] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
                         <div className="font-medium text-[var(--ink-primary)] truncate">{hit.title}</div>
@@ -810,105 +816,101 @@ export const OneHome: React.FC<Props> = ({
           )}
         </section>
 
-        {/* 3. Balanced Flush Workspace Grid (zero orphan holes across 5, 6, or 7 modules) */}
+        {/* 3. Open Swiss Architectural Editorial Index — zero SaaS box-soup */}
         <nav
           aria-label={isEn ? 'Workspace Applications' : '功能模块'}
-          className="mt-6 sm:mt-7 [@media(max-height:790px)]:mt-4 w-full max-w-[680px]"
+          className="mt-8 sm:mt-10 [@media(max-height:790px)]:mt-5 w-full max-w-[720px]"
         >
-          <div className={gridColsClass}>
-            {indexApps.map((app, idx) => {
+          <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-[var(--hairline-strong)]">
+            {indexApps.slice(0, 4).map((app, idx) => {
               const Icon = app.icon;
-              const isMobileLead = indexApps.length % 2 === 1 && idx === 0;
+              const num = `0${idx + 1}`;
               return (
                 <button
                   key={app.id}
                   type="button"
                   onClick={app.onClick}
-                  className={`${getCellSpanClass(idx, indexApps.length)} group relative flex ${
-                    isMobileLead
-                      ? 'flex-row items-center justify-between gap-3 sm:flex-col sm:items-stretch sm:justify-between'
-                      : 'flex-col justify-between gap-3 [@media(max-height:790px)]:gap-2'
-                  } bg-[#FAF9F5]/95 hover:bg-[#EFECE3]/85 active:bg-[#E9E5DA] px-4 py-3.5 sm:px-5 sm:py-4 [@media(max-height:790px)]:py-3 text-left transition-colors duration-150 cursor-pointer focus-visible:outline-none`}
+                  className={`one-quantum-card group relative flex items-start justify-between gap-4 border-b border-[var(--hairline)] py-5 sm:py-6 px-3 sm:px-5 text-left transition-all duration-200 hover:bg-[var(--bg-elevated)]/70 cursor-pointer focus-visible:outline-none ${
+                    idx % 2 === 0 ? 'sm:border-r sm:border-[var(--hairline)]' : ''
+                  }`}
                 >
-                  {isMobileLead ? (
-                    <>
-                      <div className="flex items-center gap-3 sm:w-full sm:items-center sm:justify-between min-w-0">
-                        <span className="flex h-9 w-9 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--hairline)] bg-[#F4F3EE]/80 text-[var(--ink-stone)] group-hover:border-[var(--hairline-strong)] group-hover:text-[var(--ink-primary)] transition-colors">
-                          <Icon className="h-[17px] w-[17px] stroke-[1.5]" />
-                        </span>
-                        <div className="min-w-0 sm:hidden">
-                          <div className="atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] tracking-[0.015em]">
-                            {app.label}
-                          </div>
-                          <div className="mt-0.5 text-[11.5px] text-[var(--ink-stone)]/80 line-clamp-1">
-                            {app.subtitle}
-                          </div>
-                        </div>
-                        <div className="hidden sm:flex items-center gap-2">
-                          {typeof app.badge === 'number' && app.badge > 0 && (
-                            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--accent-vermilion)]/10 px-1.5 text-[11px] font-medium text-[var(--accent-vermilion)] tabular-nums">
-                              {app.badge > 99 ? '99+' : app.badge}
-                            </span>
-                          )}
-                          <ArrowUpRight className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-archive)] opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150" />
-                        </div>
-                      </div>
-                      <ArrowUpRight className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--ink-archive)] sm:hidden" />
-                      <div className="hidden sm:block mt-3">
-                        <div className="atelier-serif-zh text-[15.5px] font-medium text-[var(--ink-primary)] tracking-[0.015em]">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-[var(--accent-brass)] scale-x-0 origin-left transition-transform duration-300 group-hover:scale-x-100"
+                  />
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <span className="atelier-mono pt-1 text-[11px] tracking-[0.14em] text-[var(--accent-brass)]/80 shrink-0">
+                      {num}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="atelier-serif-zh text-[18px] sm:text-[19px] font-medium tracking-[0.03em] text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
                           {app.label}
-                        </div>
-                        <div className="mt-0.5 text-[12px] text-[var(--ink-stone)]/80 line-clamp-1">
-                          {app.subtitle}
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--hairline)] bg-[#F4F3EE]/80 text-[var(--ink-stone)] group-hover:border-[var(--hairline-strong)] group-hover:text-[var(--ink-primary)] transition-colors">
-                          <Icon className="h-[16px] w-[16px] stroke-[1.5]" />
                         </span>
-                        <div className="flex items-center gap-1.5">
-                          {typeof app.badge === 'number' && app.badge > 0 && (
-                            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--accent-vermilion)]/10 px-1.5 text-[11px] font-medium text-[var(--accent-vermilion)] tabular-nums">
-                              {app.badge > 99 ? '99+' : app.badge}
-                            </span>
-                          )}
-                          <ArrowUpRight className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-archive)] opacity-0 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all duration-150 hidden sm:block" />
-                        </div>
+                        {typeof app.badge === 'number' && app.badge > 0 && (
+                          <span className="atelier-mono text-[10.5px] tracking-[0.08em] text-[var(--accent-vermilion)]">
+                            · {app.badge > 99 ? '99+' : app.badge}
+                          </span>
+                        )}
                       </div>
-                      <div className="min-w-0">
-                        <div className="atelier-serif-zh text-[15px] sm:text-[15.5px] font-medium text-[var(--ink-primary)] tracking-[0.015em] truncate">
-                          {app.label}
-                        </div>
-                        <div className="mt-0.5 text-[11.5px] sm:text-[12px] text-[var(--ink-stone)]/80 line-clamp-1">
-                          {app.subtitle}
-                        </div>
-                      </div>
-                    </>
-                  )}
+                      <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-stone)] line-clamp-1">
+                        {app.subtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1 shrink-0 text-[var(--ink-archive)] group-hover:text-[var(--accent-brass)] transition-colors">
+                    <Icon className="h-4 w-4 stroke-[1.4] opacity-70 group-hover:opacity-100" />
+                    <ArrowUpRight className="h-3.5 w-3.5 stroke-[1.5] opacity-40 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all" />
+                  </div>
                 </button>
               );
             })}
           </div>
+
+          {indexApps.length > 4 && (
+            <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-between gap-x-6 gap-y-2 px-2 text-[12px] text-[var(--ink-stone)]">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                {indexApps.slice(4).map((app) => {
+                  const Icon = app.icon;
+                  return (
+                    <button
+                      key={app.id}
+                      type="button"
+                      onClick={app.onClick}
+                      className="group inline-flex items-center gap-1.5 py-1 text-[var(--ink-stone)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                    >
+                      <Icon className="h-3.5 w-3.5 stroke-[1.5] opacity-75" />
+                      <span>{app.label}</span>
+                      {typeof app.badge === 'number' && app.badge > 0 && (
+                        <span className="atelier-mono text-[10px] text-[var(--accent-vermilion)]">({app.badge})</span>
+                      )}
+                      <ArrowUpRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="hidden sm:inline atelier-mono text-[10px] tracking-[0.14em] text-[var(--ink-archive)]">
+                ONE · NOIR ATELIER
+              </span>
+            </div>
+          )}
         </nav>
 
-        {/* 4. Quiet Daily Arabic-Chinese Proverb Strip (cleanly positioned above the lower ink pond) */}
+        {/* 4. Classical Bilingual Aphorism Band */}
         <section
           aria-label={isEn ? 'Daily Proverb' : '每日双语箴言'}
-          className="mt-6 sm:mt-7 [@media(max-height:790px)]:mt-4 w-full max-w-[680px] border-t border-[var(--hairline)] pt-3.5 [@media(max-height:790px)]:pt-3 bg-[#F4F3EE]/95 sm:bg-transparent rounded-[8px] sm:rounded-none px-2 pb-2 sm:px-0 sm:pb-0"
+          className="mt-7 sm:mt-8 [@media(max-height:790px)]:mt-4 w-full max-w-[720px] border-t border-[var(--hairline)] pt-4"
         >
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-center sm:text-left">
-            <div className="flex flex-col sm:flex-row items-center gap-1 sm:gap-3 min-w-0">
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 text-center sm:text-left">
+            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3.5 min-w-0">
               <span
                 dir="rtl"
-                className="atelier-arabic text-[16.5px] sm:text-[17.5px] leading-snug text-[var(--ink-primary)]"
+                className="atelier-arabic text-[18px] sm:text-[19px] leading-snug text-[var(--accent-brass)]"
               >
                 {activeProverb.ar}
               </span>
               <span aria-hidden="true" className="hidden sm:inline text-[var(--hairline-strong)]">·</span>
-              <span className="atelier-serif-zh text-[12.5px] sm:text-[13px] text-[var(--ink-stone)]">
+              <span className="atelier-serif-zh text-[13px] tracking-[0.04em] text-[var(--ink-stone)]">
                 {isEn ? activeProverb.en : activeProverb.zh}
               </span>
             </div>
@@ -919,7 +921,7 @@ export const OneHome: React.FC<Props> = ({
                 onClick={handleSpeakProverb}
                 title={isEn ? 'Listen' : '朗读阿语箴言'}
                 aria-label={isEn ? 'Speak proverb' : '朗读'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
                 <Volume2 className="h-3.5 w-3.5 stroke-[1.5]" />
               </button>
@@ -928,7 +930,7 @@ export const OneHome: React.FC<Props> = ({
                 onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
                 title={isEn ? 'Next proverb' : '换一句'}
                 aria-label={isEn ? 'Next proverb' : '换一句'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
                 <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
               </button>
@@ -937,10 +939,10 @@ export const OneHome: React.FC<Props> = ({
                 onClick={handleCopyProverb}
                 title={isEn ? 'Copy' : '复制'}
                 aria-label={isEn ? 'Copy proverb' : '复制'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
                 {copiedProverb ? (
-                  <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--ink-primary)]" />
+                  <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--accent-brass)]" />
                 ) : (
                   <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
                 )}

@@ -344,9 +344,9 @@ export const AiSlashCommandMenu: React.FC<{
     <div
       role="listbox"
       aria-label={isZh ? '快捷指令菜单' : 'Slash commands'}
-      className="mb-2 max-h-64 overflow-y-auto rounded-xl border border-[var(--hairline-strong)] bg-[#FCFBF8] shadow-[0_14px_38px_rgba(20,20,19,0.12)]"
+      className="mb-2 max-h-64 overflow-y-auto rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] shadow-[0_16px_44px_rgba(0,0,0,0.34)]"
     >
-      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--hairline)] bg-[#F6F5F0] px-3 py-1.5 text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-stone)]">
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[var(--hairline)] bg-[var(--bg-console)] px-3 py-1.5 text-[10.5px] uppercase tracking-[0.14em] text-[var(--ink-stone)]">
         <span>{isZh ? '快捷能力指令' : 'Slash Commands'}</span>
         <span className="font-mono text-[10px] tracking-normal tabular-nums text-[var(--ink-archive)]">
           ↑↓ · Enter · Esc
@@ -369,20 +369,20 @@ export const AiSlashCommandMenu: React.FC<{
               }}
               className={`flex w-full items-center gap-3 px-3 py-2 text-left transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#EAE8E1]/75 text-[var(--ink-primary)]'
-                  : 'bg-transparent text-[var(--ink-stone)] hover:bg-[#EAE8E1]/40'
+                  ? 'bg-[var(--accent-brass-soft)] text-[var(--ink-primary)]'
+                  : 'bg-transparent text-[var(--ink-stone)] hover:bg-[var(--bg-console)]'
               }`}
             >
               <Icon
                 className={`h-3.5 w-3.5 shrink-0 ${
-                  active ? 'text-[#B83B2A]' : 'text-[var(--ink-stone)]'
+                  active ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-stone)]'
                 }`}
               />
               <div className="min-w-0 flex-1">
                 <div className="flex items-baseline gap-2.5">
                   <span
                     className={`font-mono text-[12px] font-semibold ${
-                      active ? 'text-[#B83B2A]' : 'text-[var(--ink-primary)]'
+                      active ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-primary)]'
                     }`}
                   >
                     {item.command}

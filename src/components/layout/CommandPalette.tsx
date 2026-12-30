@@ -12,7 +12,7 @@ import {
   CheckSquare,
   FileText,
   Loader2,
-  Sparkles,
+  ArrowUpRight,
   CalendarCheck2,
   Monitor,
   Globe2,
@@ -263,14 +263,14 @@ export const CommandPalette: React.FC<Props> = ({
         </div>
 
         {trimmedQuery.length > 0 && (
-          <div className="border-b border-[var(--i2-separator)] bg-[#FAF9F5]/80 px-2.5 py-2">
+          <div className="border-b border-[var(--i2-separator)] bg-[var(--bg-console)]/70 px-2.5 py-2">
             <button
               type="button"
               onClick={() => triggerAskAi(trimmedQuery)}
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-[13px] text-[var(--ink-primary)] hover:bg-[#141413]/[0.05] transition-colors cursor-pointer"
+              className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-start text-[13px] text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer"
             >
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#B83227]/10 text-[#B83227] shrink-0">
-                <Sparkles className="w-4 h-4" />
+              <span className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] shrink-0">
+                <ArrowUpRight className="w-4 h-4" />
               </span>
               <span className="min-w-0 flex-1 truncate">
                 <span className="font-medium">
@@ -278,7 +278,7 @@ export const CommandPalette: React.FC<Props> = ({
                 </span>
                 <span className="text-[var(--ink-stone)]">“{trimmedQuery}”</span>
               </span>
-              <kbd className="hidden sm:inline-flex rounded border border-[#141413]/12 px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-archive)]">
+              <kbd className="hidden sm:inline-flex rounded border border-[var(--hairline-strong)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--ink-archive)]">
                 AI 中心
               </kbd>
             </button>

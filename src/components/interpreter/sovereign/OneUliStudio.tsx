@@ -26,7 +26,6 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
-  Sparkles,
   WifiOff,
 } from 'lucide-react';
 import {
@@ -49,17 +48,17 @@ export interface OneUliStudioProps {
 }
 
 const DIALECT_LABELS: Record<string, { zh: string; badge: string }> = {
-  'ar-MSA': { zh: '现代标准阿语 MSA', badge: 'bg-blue-500/12 text-blue-600 dark:text-blue-300 border-blue-500/25' },
-  'ar-JO-urban': { zh: '约旦城市口语 (Amman)', badge: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25' },
-  'ar-JO-rural': { zh: '约旦乡村口语', badge: 'bg-teal-500/12 text-teal-700 dark:text-teal-300 border-teal-500/25' },
-  'ar-PS': { zh: '巴勒斯坦口语', badge: 'bg-cyan-500/12 text-cyan-700 dark:text-cyan-300 border-cyan-500/25' },
-  'ar-LEV': { zh: '黎凡特口语', badge: 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25' },
-  'ar-SY': { zh: '叙利亚方言', badge: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/25' },
-  'ar-LB': { zh: '黎巴嫩方言', badge: 'bg-violet-500/12 text-violet-700 dark:text-violet-300 border-violet-500/25' },
-  'ar-EG': { zh: '埃及方言', badge: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25' },
-  'ar-GULF': { zh: '海湾方言', badge: 'bg-orange-500/12 text-orange-700 dark:text-orange-300 border-orange-500/25' },
-  'zh-CN': { zh: '简体中文', badge: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25' },
-  mixed: { zh: '多语代码切换 (Mixed)', badge: 'bg-fuchsia-500/12 text-fuchsia-700 dark:text-fuchsia-300 border-fuchsia-500/25' },
+  'ar-MSA': { zh: '现代标准阿语 MSA', badge: 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/30' },
+  'ar-JO-urban': { zh: '约旦城市口语 (Amman)', badge: 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/30' },
+  'ar-JO-rural': { zh: '约旦乡村口语', badge: 'bg-[var(--bg-console)] text-[var(--ink-primary)] border-[var(--hairline-strong)]' },
+  'ar-PS': { zh: '巴勒斯坦口语', badge: 'bg-[var(--bg-console)] text-[var(--ink-primary)] border-[var(--hairline-strong)]' },
+  'ar-LEV': { zh: '黎凡特口语', badge: 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/30' },
+  'ar-SY': { zh: '叙利亚方言', badge: 'bg-[var(--bg-console)] text-[var(--ink-primary)] border-[var(--hairline-strong)]' },
+  'ar-LB': { zh: '黎巴嫩方言', badge: 'bg-[var(--bg-console)] text-[var(--ink-primary)] border-[var(--hairline-strong)]' },
+  'ar-EG': { zh: '埃及方言', badge: 'bg-[var(--bg-console)] text-[var(--ink-stone)] border-[var(--hairline-strong)]' },
+  'ar-GULF': { zh: '海湾方言', badge: 'bg-[var(--bg-console)] text-[var(--ink-stone)] border-[var(--hairline-strong)]' },
+  'zh-CN': { zh: '简体中文', badge: 'bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)] border-[var(--accent-vermilion)]/30' },
+  mixed: { zh: '多语代码切换 (Mixed)', badge: 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/30' },
 };
 
 const QUICK_PRESETS: Array<{ label: string; text: string; target: string; dialectHint?: string }> = [
@@ -96,15 +95,15 @@ const QUICK_PRESETS: Array<{ label: string; text: string; target: string; dialec
 ];
 
 const TIER_META: Record<string, { label: string; tone: string }> = {
-  tier0_light: { label: 'Tier 0 · 轻量极速', tone: 'text-emerald-600 dark:text-emerald-300 bg-emerald-500/10 border-emerald-500/25' },
-  tier1_balanced: { label: 'Tier 1 · 均衡语境', tone: 'text-blue-600 dark:text-blue-300 bg-blue-500/10 border-blue-500/25' },
-  tier2_deep_verified: { label: 'Tier 2 · 深度语义校验', tone: 'text-violet-600 dark:text-violet-300 bg-violet-500/10 border-violet-500/25' },
+  tier0_light: { label: 'Tier 0 · 轻量极速', tone: 'text-[var(--ink-stone)] bg-[var(--bg-console)] border-[var(--hairline-strong)]' },
+  tier1_balanced: { label: 'Tier 1 · 均衡语境', tone: 'text-[var(--accent-brass)] bg-[var(--accent-brass-soft)] border-[var(--accent-brass)]/30' },
+  tier2_deep_verified: { label: 'Tier 2 · 深度语义校验', tone: 'text-[var(--accent-vermilion)] bg-[var(--accent-vermilion-soft)] border-[var(--accent-vermilion)]/30' },
 };
 
 const CONNECTIVITY_BADGE: Record<string, { label: string; cls: string }> = {
-  full_offline: { label: '完全离线', cls: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25' },
-  weak_network: { label: '弱网韧性', cls: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25' },
-  online_enhanced: { label: '在线增强', cls: 'bg-blue-500/12 text-blue-700 dark:text-blue-300 border-blue-500/25' },
+  full_offline: { label: '完全离线', cls: 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/30' },
+  weak_network: { label: '弱网韧性', cls: 'bg-[var(--bg-console)] text-[var(--ink-primary)] border-[var(--hairline-strong)]' },
+  online_enhanced: { label: '在线增强', cls: 'bg-[var(--bg-console)] text-[var(--ink-stone)] border-[var(--hairline-strong)]' },
 };
 
 function hasArabic(text: string): boolean {
@@ -334,7 +333,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
               <span className="text-xs sm:text-[13px] font-semibold tracking-tight text-[var(--nh-ink)]">
                 ONE-ULI 自主语言智能内核
               </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+              <span className="px-1.5 py-0.5 rounded-[4px] text-[10px] font-mono font-medium bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border border-[var(--accent-brass)]/28">
                 {statusData?.version || 'one-uli-core-1.0.0'}
               </span>
             </div>
@@ -348,7 +347,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
         <div className="flex items-center gap-1 p-1 rounded-lg border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] overflow-x-auto">
           {(
             [
-              { id: 'lab', label: '语义与阿语实验室', icon: Sparkles },
+              { id: 'lab', label: '语义与阿语实验室', icon: Cpu },
               { id: 'multimodal', label: `黑板/课件接地${mmAnchors.length ? ` (${mmAnchors.length})` : ''}`, icon: Layers },
               { id: 'knowledge', label: '语言知识库', icon: BookMarked },
               { id: 'telemetry', label: '路由与离线边界', icon: Activity },
@@ -484,16 +483,16 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                       type="button"
                       onClick={() => void handleTranslate()}
                       disabled={translating || !inputText.trim()}
-                      className="h-9 px-4 rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-colors shadow-xs"
+                      className="h-9 px-4 rounded-[8px] bg-[var(--accent-brass)] hover:opacity-90 text-[var(--i2-on-brand)] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-opacity"
                     >
-                      {translating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                      {translating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Cpu className="w-3.5 h-3.5" />}
                       <span>ONE-ULI 语义翻译</span>
                     </button>
                   </div>
                 </div>
 
                 {labError && (
-                  <div className="px-3 py-2 rounded-lg border border-red-500/30 bg-red-500/10 text-xs text-red-600 dark:text-red-300">
+                  <div className="px-3 py-2 rounded-[8px] border border-[var(--accent-vermilion)]/35 bg-[var(--accent-vermilion-soft)] text-xs text-[var(--accent-vermilion)]">
                     {labError}
                   </div>
                 )}
@@ -528,12 +527,12 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                     {activeUsir && (
                       <div className="flex flex-wrap gap-1.5 pt-2 border-t border-[var(--nh-border)]">
                         <span
-                          className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
+                          className={`px-2 py-0.5 rounded-[5px] text-[11px] font-medium border ${
                             activeUsir.negation.isDoubleNegation
-                              ? 'bg-violet-500/12 text-violet-700 dark:text-violet-300 border-violet-500/25'
+                              ? 'bg-[var(--bg-console)] text-[var(--ink-primary)] border-[var(--hairline-strong)]'
                               : activeUsir.negation.effectivePolarity === 'negative'
-                                ? 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25'
-                                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20'
+                                ? 'bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)] border-[var(--accent-vermilion)]/30'
+                                : 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/28'
                           }`}
                         >
                           {activeUsir.negation.isDoubleNegation
@@ -543,7 +542,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                               : '肯定极性'}
                         </span>
                         {activeUsir.conditional.isConditional && (
-                          <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-sky-500/12 text-sky-700 dark:text-sky-300 border border-sky-500/25">
+                          <span className="px-2 py-0.5 rounded-[5px] text-[11px] font-medium bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border border-[var(--accent-brass)]/28">
                             条件从句 ({activeUsir.conditional.markers.join(', ')})
                           </span>
                         )}
@@ -561,7 +560,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--nh-ink-subtle)]">
                           2 · 现代标准阿语对照 (MSA)
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-medium border border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                        <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-medium border border-[var(--accent-brass)]/28 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]">
                           纯离线零延迟
                         </span>
                       </div>
@@ -627,7 +626,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                     {translation && (
                       <div className="space-y-1.5 pt-2 border-t border-[var(--nh-border)] text-[11px]">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300">
+                          <span className="inline-flex items-center gap-1 font-medium text-[var(--accent-brass)]">
                             <CheckCircle2 className="w-3.5 h-3.5" />
                             语义忠实度 {Math.round(translation.fidelity.score * 100)}%
                             {translation.fidelity.negationPreserved ? ' · 极性保真' : ' · 极性告警'}
@@ -650,13 +649,13 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
               {activeUsir && (activeUsir.uncertaintyMarkers.length > 0 || activeUsir.coreferenceLinks.length > 0) && (
                 <section className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                   {activeUsir.uncertaintyMarkers.length > 0 && (
-                    <div className="rounded-2xl border border-amber-500/30 bg-amber-500/8 p-4 space-y-2">
+                    <div className="rounded-[12px] border border-[var(--accent-vermilion)]/35 bg-[var(--accent-vermilion-soft)] p-4 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1.5">
+                        <span className="text-xs font-semibold text-[var(--accent-vermilion)] inline-flex items-center gap-1.5">
                           <AlertTriangle className="w-4 h-4" />
                           不确定性感知告警（拒绝凭空脑补）
                         </span>
-                        <span className="text-[11px] font-mono text-amber-700 dark:text-amber-300">
+                        <span className="text-[11px] font-mono text-[var(--accent-vermilion)]">
                           不确定度 {Math.round(activeUsir.uncertaintyScore * 100)}%
                         </span>
                       </div>
@@ -664,25 +663,25 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                         {activeUsir.uncertaintyMarkers.map((u, idx) => (
                           <div
                             key={`${u.span}_${idx}`}
-                            className="rounded-lg bg-[var(--nh-surface)] border border-amber-500/20 px-3 py-2 text-xs space-y-1"
+                            className="rounded-[8px] bg-[var(--bg-elevated)] border border-[var(--accent-vermilion)]/25 px-3 py-2 text-xs space-y-1"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-[var(--nh-ink)]">「{u.span}」</span>
-                              <span className="text-[10px] font-mono text-[var(--nh-ink-subtle)]">{u.reason}</span>
+                              <span className="font-semibold text-[var(--ink-primary)]">「{u.span}」</span>
+                              <span className="text-[10px] font-mono text-[var(--ink-archive)]">{u.reason}</span>
                             </div>
                             {u.candidates && u.candidates.length > 0 && (
                               <div className="flex flex-wrap gap-1.5">
                                 {u.candidates.map((cand) => (
                                   <span
                                     key={cand}
-                                    className="px-2 py-0.5 rounded bg-amber-500/12 text-amber-800 dark:text-amber-200 text-[11px]"
+                                    className="px-2 py-0.5 rounded-[5px] bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)] text-[11px]"
                                   >
                                     {cand}
                                   </span>
                                 ))}
                               </div>
                             )}
-                            <p className="text-[11px] text-[var(--nh-ink-muted)]">{u.guidance}</p>
+                            <p className="text-[11px] text-[var(--ink-stone)]">{u.guidance}</p>
                           </div>
                         ))}
                       </div>
@@ -690,8 +689,8 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                   )}
 
                   {activeUsir.coreferenceLinks.length > 0 && (
-                    <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/8 p-4 space-y-2">
-                      <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 inline-flex items-center gap-1.5">
+                    <div className="rounded-[12px] border border-[var(--accent-brass)]/30 bg-[var(--accent-brass-soft)] p-4 space-y-2">
+                      <div className="text-xs font-semibold text-[var(--accent-brass)] inline-flex items-center gap-1.5">
                         <GitBranch className="w-4 h-4" />
                         跨模态 / 上下文指代消解命中
                       </div>
@@ -699,13 +698,13 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                         {activeUsir.coreferenceLinks.map((link, idx) => (
                           <div
                             key={`${link.anaphor}_${idx}`}
-                            className="rounded-lg bg-[var(--nh-surface)] border border-emerald-500/20 px-3 py-2 text-xs flex items-center justify-between gap-2"
+                            className="rounded-[8px] bg-[var(--bg-elevated)] border border-[var(--accent-brass)]/25 px-3 py-2 text-xs flex items-center justify-between gap-2"
                           >
                             <span>
-                              指示词 <b className="text-[var(--nh-ink)]">{link.anaphor}</b> →{' '}
-                              <span className="text-emerald-700 dark:text-emerald-300 font-medium">{link.resolvedText}</span>
+                              指示词 <b className="text-[var(--ink-primary)]">{link.anaphor}</b> →{' '}
+                              <span className="text-[var(--accent-brass)] font-medium">{link.resolvedText}</span>
                             </span>
-                            <span className="text-[10px] font-mono text-[var(--nh-ink-subtle)]">{link.source}</span>
+                            <span className="text-[10px] font-mono text-[var(--ink-archive)]">{link.source}</span>
                           </div>
                         ))}
                       </div>
@@ -771,7 +770,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                         )}
 
                         {m.msaEquivalent && (
-                          <div className="pt-1 border-t border-[var(--nh-border)] text-[11px] text-emerald-700 dark:text-emerald-300 flex items-center justify-between gap-1">
+                          <div className="pt-1 border-t border-[var(--hairline)] text-[11px] text-[var(--accent-brass)] flex items-center justify-between gap-1">
                             <span>MSA: {m.msaEquivalent}</span>
                             {onAddGlossaryTerm && (
                               <button
@@ -850,7 +849,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                   <button
                     type="submit"
                     disabled={mmSaving || !mmText.trim()}
-                    className="h-9 px-4 rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer"
+                    className="h-9 px-4 rounded-[8px] bg-[var(--accent-brass)] hover:opacity-90 text-[var(--i2-on-brand)] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 cursor-pointer transition-opacity"
                   >
                     {mmSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
                     <span>绑定至当前会话</span>
@@ -858,7 +857,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                 </div>
 
                 {mmNotice && (
-                  <div className="px-3 py-2 rounded-lg border border-emerald-500/25 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300">
+                  <div className="px-3 py-2 rounded-[8px] border border-[var(--accent-brass)]/30 bg-[var(--accent-brass-soft)] text-xs text-[var(--accent-brass)]">
                     {mmNotice}
                   </div>
                 )}
@@ -900,12 +899,12 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                         {(a.extractedArabicTerms.length > 0 || a.extractedRoots.length > 0) && (
                           <div className="flex flex-wrap gap-1.5 pt-1">
                             {a.extractedArabicTerms.slice(0, 6).map((t) => (
-                              <span key={t} className="px-2 py-0.5 rounded text-[11px] bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                              <span key={t} className="px-2 py-0.5 rounded-[5px] text-[11px] bg-[var(--bg-elevated)] text-[var(--ink-primary)] border border-[var(--hairline-strong)]">
                                 术语: {t}
                               </span>
                             ))}
                             {a.extractedRoots.slice(0, 6).map((r) => (
-                              <span key={r} className="px-2 py-0.5 rounded text-[11px] bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                              <span key={r} className="px-2 py-0.5 rounded-[5px] text-[11px] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border border-[var(--accent-brass)]/28">
                                 词根: {r}
                               </span>
                             ))}
@@ -942,7 +941,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                 <button
                   type="button"
                   onClick={() => setProposeOpen((v) => !v)}
-                  className="h-9 px-3.5 rounded-lg bg-[var(--nh-signal)] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="h-9 px-3.5 rounded-[8px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 transition-opacity"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>提审新词条 / 翻译纠错</span>
@@ -995,7 +994,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                     <button
                       type="submit"
                       disabled={propBusy || !propSource.trim() || !propTarget.trim()}
-                      className="h-8 px-4 rounded-lg bg-[var(--nh-signal)] text-white text-xs font-medium disabled:opacity-45 cursor-pointer"
+                      className="h-8 px-4 rounded-[7px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] text-xs font-semibold disabled:opacity-45 cursor-pointer"
                     >
                       {propBusy ? '提交中…' : '提交进入审核队列'}
                     </button>
@@ -1065,7 +1064,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                 </div>
                 <div className="rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface)] p-3.5">
                   <div className="text-[11px] text-[var(--nh-ink-subtle)]">隐私与音频保留</div>
-                  <div className="text-sm font-semibold text-emerald-700 dark:text-emerald-300 mt-1 inline-flex items-center gap-1">
+                  <div className="text-sm font-semibold text-[var(--accent-brass)] mt-1 inline-flex items-center gap-1">
                     <ShieldCheck className="w-4 h-4" /> 内存即清 · 001/002 隔离
                   </div>
                 </div>
@@ -1119,7 +1118,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                           </span>
                           <span
                             className={`text-[10px] font-semibold ${
-                              cap.availableNow ? 'text-emerald-600 dark:text-emerald-300' : 'text-[var(--nh-ink-subtle)]'
+                              cap.availableNow ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-archive)]'
                             }`}
                           >
                             {cap.availableNow ? '● 当前可用' : '○ 未启用'}
@@ -1171,10 +1170,10 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                           </td>
                           <td className="py-2.5 px-3">
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-mono border ${
+                              className={`px-2 py-0.5 rounded-[4px] text-[10px] font-mono border ${
                                 m.descriptor.license.commercialAllowed
-                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
-                                  : 'bg-red-500/12 text-red-700 dark:text-red-300 border-red-500/25'
+                                  ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border-[var(--accent-brass)]/28'
+                                  : 'bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)] border-[var(--accent-vermilion)]/30'
                               }`}
                             >
                               {m.descriptor.license.spdxId}
@@ -1184,7 +1183,7 @@ export const OneUliStudio: React.FC<OneUliStudioProps> = ({
                           <td className="py-2.5 px-3">
                             <span
                               className={`text-[11px] font-medium ${
-                                m.available ? 'text-emerald-600 dark:text-emerald-300' : 'text-[var(--nh-ink-subtle)]'
+                                m.available ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-archive)]'
                               }`}
                             >
                               {m.available ? '在线就绪' : '离线/未配置'}

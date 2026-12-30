@@ -1,19 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { stopExpressiveSpeech } from '../../utils/expressiveSpeech.ts';
-import {
-  BookMarked,
-  BookOpen,
-  ClipboardCheck,
-  FolderKanban,
-  Globe2,
-  GraduationCap,
-  Headphones,
-  Layers,
-  LayoutDashboard,
-  MessageSquare,
-  Mic,
-  Sparkles,
-} from 'lucide-react';
+import { ChevronDown, Globe2 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
 import {
   EMPTY_ARABIC_STUDY_STATE,
@@ -60,40 +47,108 @@ type MainTab = HubMainTab;
 
 type TargetLangCode = 'ar' | 'en' | 'fr' | 'es' | 'ja' | 'ko' | 'de' | 'zh';
 
-const TARGET_LANGUAGES: Array<{ code: TargetLangCode; zh: string; native: string }> = [
-  { code: 'ar', zh: '阿拉伯语', native: 'العربية' },
-  { code: 'en', zh: '英语', native: 'English' },
-  { code: 'fr', zh: '法语', native: 'Français' },
-  { code: 'es', zh: '西班牙语', native: 'Español' },
-  { code: 'ja', zh: '日语', native: '日本語' },
-  { code: 'ko', zh: '韩语', native: '한국어' },
-  { code: 'de', zh: '德语', native: 'Deutsch' },
-  { code: 'zh', zh: '中文', native: '中文' },
+const TARGET_LANGUAGES: Array<{ code: TargetLangCode; zh: string; en: string; native: string }> = [
+  { code: 'ar', zh: '阿拉伯语', en: 'Arabic', native: 'العربية' },
+  { code: 'en', zh: '英语', en: 'English', native: 'English' },
+  { code: 'fr', zh: '法语', en: 'French', native: 'Français' },
+  { code: 'es', zh: '西班牙语', en: 'Spanish', native: 'Español' },
+  { code: 'ja', zh: '日语', en: 'Japanese', native: '日本語' },
+  { code: 'ko', zh: '韩语', en: 'Korean', native: '한국어' },
+  { code: 'de', zh: '德语', en: 'German', native: 'Deutsch' },
+  { code: 'zh', zh: '中文', en: 'Chinese', native: '中文' },
 ];
 
-interface NavItem {
+type PrimaryGroupId = 'overview' | 'live' | 'practice' | 'flashcards' | 'lexicon' | 'curriculum';
+
+interface SubTabItem {
   id: MainTab;
   labelZh: string;
   labelEn: string;
-  icon: React.ComponentType<{ className?: string }>;
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { id: 'dashboard', labelZh: '总览仪表盘', labelEn: 'Mastery Hub', icon: LayoutDashboard },
-  { id: 'arabic_live', labelZh: 'AI 实时口语', labelEn: 'Live Voice', icon: Mic },
-  { id: 'roleplay', labelZh: '情景实战', labelEn: 'NPC Roleplay', icon: MessageSquare },
-  { id: 'shadowing', labelZh: '跟读实验室', labelEn: 'Shadowing Lab', icon: Headphones },
-  { id: 'flashcards', labelZh: 'FSRS 记忆卡', labelEn: 'Flashcards', icon: Layers },
-  { id: 'roots_plan', labelZh: '词根形态台', labelEn: 'Roots & Morphology', icon: Sparkles },
-  { id: 'dictionary', labelZh: '权威词典', labelEn: 'Dictionary', icon: BookMarked },
-  { id: 'basics', labelZh: '字母与语音', labelEn: 'Phonics & Basics', icon: BookOpen },
-  { id: 'exam', labelZh: '模拟考场', labelEn: 'Exam Center', icon: ClipboardCheck },
-  { id: 'duolingo_platform', labelZh: '闯关课程', labelEn: 'Immersion Courses', icon: Globe2 },
-  { id: 'english_engine', labelZh: '英语专修', labelEn: 'English Studio', icon: GraduationCap },
-  { id: 'intel', labelZh: '深度学习台', labelEn: 'Study Desk', icon: FolderKanban },
+interface PrimaryNavGroup {
+  id: PrimaryGroupId;
+  labelZh: string;
+  labelEn: string;
+  defaultTab: MainTab;
+  members: MainTab[];
+  subItems?: SubTabItem[];
+}
+
+const PRIMARY_NAV_GROUPS: PrimaryNavGroup[] = [
+  {
+    id: 'overview',
+    labelZh: '总览',
+    labelEn: 'Overview',
+    defaultTab: 'dashboard',
+    members: ['dashboard'],
+  },
+  {
+    id: 'live',
+    labelZh: '实时口语',
+    labelEn: 'Live Voice',
+    defaultTab: 'arabic_live',
+    members: ['arabic_live'],
+  },
+  {
+    id: 'practice',
+    labelZh: '实战与跟读',
+    labelEn: 'Practice & Shadowing',
+    defaultTab: 'roleplay',
+    members: ['roleplay', 'shadowing'],
+    subItems: [
+      { id: 'roleplay', labelZh: '情景实战', labelEn: 'NPC Roleplay' },
+      { id: 'shadowing', labelZh: '跟读实验室', labelEn: 'Shadowing Lab' },
+    ],
+  },
+  {
+    id: 'flashcards',
+    labelZh: '记忆闪卡',
+    labelEn: 'Flashcards',
+    defaultTab: 'flashcards',
+    members: ['flashcards'],
+  },
+  {
+    id: 'lexicon',
+    labelZh: '词根与词典',
+    labelEn: 'Roots & Lexicon',
+    defaultTab: 'roots_plan',
+    members: ['roots_plan', 'dictionary'],
+    subItems: [
+      { id: 'roots_plan', labelZh: '词根形态台', labelEn: 'Roots & Morphology' },
+      { id: 'dictionary', labelZh: '权威词典', labelEn: 'Dictionary' },
+    ],
+  },
+  {
+    id: 'curriculum',
+    labelZh: '课程与考场',
+    labelEn: 'Curriculum & Exam',
+    defaultTab: 'intel',
+    members: ['intel', 'duolingo_platform', 'basics', 'exam', 'english_engine'],
+    subItems: [
+      { id: 'intel', labelZh: '深度学习台', labelEn: 'Study Desk' },
+      { id: 'duolingo_platform', labelZh: '闯关课程', labelEn: 'Courses' },
+      { id: 'basics', labelZh: '字母语音', labelEn: 'Phonics & Basics' },
+      { id: 'exam', labelZh: '模拟考场', labelEn: 'Exam Center' },
+      { id: 'english_engine', labelZh: '英语专修', labelEn: 'English Studio' },
+    ],
+  },
 ];
 
-const VALID_MAIN_TABS = new Set<string>(NAV_ITEMS.map((item) => item.id));
+const VALID_MAIN_TABS = new Set<string>([
+  'dashboard',
+  'arabic_live',
+  'roleplay',
+  'shadowing',
+  'flashcards',
+  'roots_plan',
+  'dictionary',
+  'basics',
+  'exam',
+  'duolingo_platform',
+  'english_engine',
+  'intel',
+]);
 
 function readSavedProgress(): ArabicStudyState {
   if (typeof window === 'undefined') return { ...EMPTY_ARABIC_STUDY_STATE, cards: {}, studyDays: [] };
@@ -145,6 +200,8 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({
   const [targetLang, setTargetLang] = useState<TargetLangCode>(readSavedTargetLang);
   const [showHarakat, setShowHarakat] = useState<boolean>(readSavedHarakat);
   const [intelView, setIntelView] = useState<IntelView>('home');
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const langMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     try {
@@ -157,6 +214,24 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({
       window.localStorage.setItem(HARAKAT_STORAGE_KEY, showHarakat ? '1' : '0');
     } catch {}
   }, [showHarakat]);
+
+  useEffect(() => {
+    if (!langMenuOpen) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(ev.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') setLangMenuOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [langMenuOpen]);
 
   // Listen for natural-language module switching from voice/text input & Jarvis
   useEffect(() => {
@@ -253,124 +328,178 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({
     [study.cards],
   );
 
+  const activeGroup = useMemo(
+    () => PRIMARY_NAV_GROUPS.find((g) => g.members.includes(mainTab)) ?? PRIMARY_NAV_GROUPS[0],
+    [mainTab],
+  );
+
+  const activeTargetLangMeta = useMemo(
+    () => TARGET_LANGUAGES.find((item) => item.code === targetLang) ?? TARGET_LANGUAGES[0],
+    [targetLang],
+  );
+
   const navigateIntel = (view: IntelView) => {
     setIntelView(view);
     setMainTab('intel');
   };
 
+  const hasSubItems = Boolean(activeGroup.subItems && activeGroup.subItems.length > 0);
+
   return (
     <section
       dir={isRtl ? 'rtl' : 'ltr'}
-      className="min-h-[calc(100dvh-54px)] w-full text-[color:var(--ink-primary)]"
+      className="min-h-[calc(100dvh-54px)] w-full text-[var(--ink-primary)]"
       style={{ background: 'transparent' }}
     >
-      <div className="mx-auto flex w-full max-w-[1180px] flex-col px-4 sm:px-6 lg:px-8 pt-4 pb-10">
-        {/* Atelier Hub Header Bar: Global Target Language Switcher + Global Harakat Toggle + Due Shortcut */}
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Global Target Language Switcher Pill */}
-            <div
-              role="group"
-              aria-label={isZh ? '目标学习语言切换' : 'Target language selector'}
-              className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-[var(--hairline-strong)] bg-[#FAF9F5]/95 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              <span className="inline-flex items-center gap-1 px-2 text-[11px] font-medium text-[var(--ink-archive)] whitespace-nowrap">
-                <Globe2 className="h-3.5 w-3.5 text-[var(--qi-bronze)]" />
-                <span className="hidden sm:inline">{isZh ? '目标语' : 'Target'}</span>
-              </span>
-              {TARGET_LANGUAGES.map((item) => {
-                const active = targetLang === item.code;
-                return (
-                  <button
-                    key={item.code}
-                    type="button"
-                    onClick={() => setTargetLang(item.code)}
-                    className={`rounded-lg px-2.5 py-1 text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#141413] text-[#FAF9F5]'
-                        : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)]'
-                    }`}
-                    title={`${item.zh} · ${item.native}`}
-                  >
-                    {isZh ? item.zh : item.native}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Global Harakat (تشكيل) Toggle when targetLang === 'ar' */}
-            {targetLang === 'ar' && (
-              <button
-                type="button"
-                onClick={() => setShowHarakat((v) => !v)}
-                aria-pressed={showHarakat}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-3 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                  showHarakat
-                    ? 'border-[var(--qi-bronze)] bg-[#FAF9F5]/95 text-[var(--qi-bronze)]'
-                    : 'border-[var(--hairline-strong)] bg-[#FAF9F5]/80 text-[var(--ink-stone)] hover:border-[var(--ink-primary)]'
-                }`}
-                title={isZh ? '切换阿拉伯语短元音符号（تشكيل）显示' : 'Toggle Arabic Harakat diacritics'}
-              >
-                <span className="atelier-arabic text-sm leading-none">تشكيل</span>
-                <span>{showHarakat ? (isZh ? '标音开' : 'Harakat On') : isZh ? '标音关' : 'Harakat Off'}</span>
-              </button>
-            )}
-          </div>
-
-          {srsStats.dueCount > 0 && mainTab !== 'flashcards' && (
-            <button
-              type="button"
-              onClick={() => setMainTab('flashcards')}
-              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--hairline-strong)] bg-[#FAF9F5]/90 px-3 text-[12px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>{isZh ? '待复习' : 'Due'}</span>
-              <span className="atelier-mono font-semibold tabular-nums text-[var(--accent-vermilion)]">
-                {srsStats.dueCount}
-              </span>
-            </button>
-          )}
-        </div>
-
-        {/* Unified Atelier Horizontal Navigation Rail (scrollable pills on mobile, crisp segmented wrap on desktop) */}
-        <nav
-          aria-label={isZh ? '语言中心工坊导航' : 'Language Center Studios'}
-          className="mb-5 rounded-2xl border border-[var(--hairline-strong)] bg-[#FAF9F5]/92 p-1.5 shadow-[0_2px_10px_rgba(20,20,19,0.03)]"
+      <div className="mx-auto flex w-full max-w-[1180px] flex-col px-4 sm:px-6 lg:px-8 pt-4 pb-12">
+        {/* Single-Row Swiss Editorial Header */}
+        <header
+          className={`border-b border-[var(--hairline-strong)] pb-3 flex flex-wrap items-center justify-between gap-4 ${
+            hasSubItems ? 'mb-0' : 'mb-7'
+          }`}
         >
-          <div className="flex items-center gap-1 overflow-x-auto lg:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = mainTab === item.id;
-              const showDueBadge = item.id === 'flashcards' && srsStats.dueCount > 0;
+          {/* Left: 6 Crisp Editorial Navigation Tabs */}
+          <nav
+            aria-label={isZh ? '语言中心工坊导航' : 'Language Center Studios'}
+            className="flex min-w-0 items-center gap-5 sm:gap-6 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {PRIMARY_NAV_GROUPS.map((group) => {
+              const isActive = activeGroup.id === group.id;
+              const showDueCount = group.id === 'flashcards' && srsStats.dueCount > 0;
               return (
                 <button
-                  key={item.id}
+                  key={group.id}
                   type="button"
-                  onClick={() => setMainTab(item.id)}
-                  aria-current={active ? 'page' : undefined}
-                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-3 text-[12.5px] transition-all cursor-pointer whitespace-nowrap ${
-                    active
-                      ? 'bg-[#141413] font-semibold text-[#FAF9F5] shadow-sm'
-                      : 'font-medium text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)]'
+                  onClick={() => {
+                    if (!isActive) {
+                      setMainTab(group.defaultTab);
+                    }
+                  }}
+                  aria-current={isActive ? 'page' : undefined}
+                  className={`relative inline-flex shrink-0 items-center gap-1.5 pb-3 -mb-[13px] border-b-2 text-[13.5px] tracking-[0.01em] transition-colors cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? 'border-[var(--accent-brass)] font-medium text-[var(--ink-primary)]'
+                      : 'border-transparent font-normal text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5 shrink-0 stroke-[1.75]" />
-                  <span>{isZh ? item.labelZh : item.labelEn}</span>
-                  {showDueBadge && (
-                    <span
-                      className={`ms-0.5 inline-flex min-w-[18px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums leading-none ${
-                        active
-                          ? 'bg-[#FAF9F5]/20 text-[#FAF9F5]'
-                          : 'bg-[var(--accent-vermilion)]/15 text-[var(--accent-vermilion)]'
-                      }`}
-                    >
+                  <span>{isZh ? group.labelZh : group.labelEn}</span>
+                  {showDueCount && (
+                    <span className="atelier-mono text-[11px] font-medium tabular-nums text-[var(--accent-brass)]">
                       {srsStats.dueCount}
                     </span>
                   )}
                 </button>
               );
             })}
+          </nav>
+
+          {/* Right: Compact Target Language Selector & Harakat Hairline Toggle */}
+          <div className="flex shrink-0 items-center gap-2.5">
+            {targetLang === 'ar' && (
+              <button
+                type="button"
+                onClick={() => setShowHarakat((v) => !v)}
+                aria-pressed={showHarakat}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-[4px] border px-2.5 text-[12px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  showHarakat
+                    ? 'border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                    : 'border-[var(--hairline-strong)] bg-transparent text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/40 hover:text-[var(--ink-primary)]'
+                }`}
+                title={isZh ? '切换阿拉伯语短元音符号（تشكيل）显示' : 'Toggle Arabic Harakat diacritics'}
+              >
+                <span className="atelier-arabic text-[13px] leading-none">تشكيل</span>
+                <span className="text-[11.5px]">{isZh ? '标音' : 'Harakat'}</span>
+              </button>
+            )}
+
+            <div ref={langMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setLangMenuOpen((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={langMenuOpen}
+                aria-label={isZh ? '目标学习语言切换' : 'Target language selector'}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2.5 text-[12px] font-medium text-[var(--ink-primary)] transition-colors hover:border-[var(--accent-brass)] cursor-pointer whitespace-nowrap"
+              >
+                <Globe2 className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
+                <span>{isZh ? activeTargetLangMeta.zh : activeTargetLangMeta.en}</span>
+                <ChevronDown
+                  className={`h-3 w-3 text-[var(--ink-archive)] transition-transform ${
+                    langMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {langMenuOpen && (
+                <div
+                  role="listbox"
+                  aria-label={isZh ? '选择目标语言' : 'Choose target language'}
+                  className="atelier-popover absolute right-0 top-[calc(100%+6px)] z-40 min-w-[176px] rounded-[6px] py-1"
+                >
+                  {TARGET_LANGUAGES.map((item) => {
+                    const selected = targetLang === item.code;
+                    return (
+                      <button
+                        key={item.code}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setTargetLang(item.code);
+                          setLangMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-[12px] transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] font-medium'
+                            : 'text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        <span>{isZh ? item.zh : item.en}</span>
+                        <span
+                          className={`text-[11px] ${
+                            item.code === 'ar' ? 'atelier-arabic text-[13px]' : 'text-[var(--ink-archive)]'
+                          }`}
+                        >
+                          {item.native}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </nav>
+        </header>
+
+        {/* Sleek Minimal Hairline Sub-Bar for Grouped Studios */}
+        {hasSubItems && activeGroup.subItems && (
+          <div
+            role="tablist"
+            aria-label={isZh ? `${activeGroup.labelZh}子工坊` : `${activeGroup.labelEn} studios`}
+            className="mb-7 flex items-center gap-5 overflow-x-auto border-b border-[var(--hairline)] py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {activeGroup.subItems.map((sub, idx) => {
+              const active = mainTab === sub.id;
+              return (
+                <button
+                  key={sub.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setMainTab(sub.id)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 text-[12px] transition-colors cursor-pointer whitespace-nowrap ${
+                    active
+                      ? 'font-medium text-[var(--accent-brass)]'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <span className="atelier-mono text-[10px] opacity-65">0{idx + 1}</span>
+                  <span>{isZh ? sub.labelZh : sub.labelEn}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Clean Single-Column Centered Workspace Canvas */}
         <div className="min-w-0 flex-1">
@@ -439,7 +568,7 @@ export const ArabicLearningHub: React.FC<ArabicLearningHubProps> = ({
                 <button
                   type="button"
                   onClick={() => setIntelView('home')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--color-one-border)] px-3 text-xs font-medium text-[color:var(--color-one-text)] transition hover:bg-[var(--color-one-surface)] cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-transparent px-3 text-xs font-medium text-[var(--ink-stone)] transition hover:border-[var(--accent-brass)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   ← {isZh ? '返回学习首页' : 'Back to Study Home'}
                 </button>

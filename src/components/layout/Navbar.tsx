@@ -16,6 +16,8 @@ import {
   Crown,
   Search,
   CalendarCheck2,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
 import { SupportButton } from './SupportButton.tsx';
@@ -80,6 +82,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onSelectTab,
   lang,
   onSelectLang,
+  theme = 'dark',
+  onToggleTheme,
   currentUser,
   onOpenProfile,
   onOpenPrivateSpace,
@@ -167,7 +171,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
       <header
-        className={`one-topbar fixed top-0 right-0 z-[55] pointer-events-auto border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.92)] backdrop-blur-md text-[var(--ink-primary)] pt-[var(--one-safe-top)] transition-[left,background-color] duration-200 ease-out ${
+        className={`one-topbar fixed top-0 right-0 z-[55] pointer-events-auto border-b border-[var(--hairline)] text-[var(--ink-primary)] pt-[var(--one-safe-top)] transition-[left,background-color] duration-200 ease-out ${
           desktopSidebarVisible
             ? desktopSidebarExpanded
               ? 'left-0 lg:left-[224px]'
@@ -312,6 +316,22 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <BellRing className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-primary)]" />
                 ) : (
                   <Bell className="h-3.5 w-3.5 stroke-[1.5]" />
+                )}
+              </button>
+            )}
+
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                title={theme === 'dark' ? (lang === 'en' ? 'Switch to Warm Parchment' : '切换古籍宣纸浅色') : (lang === 'en' ? 'Switch to Noir Obsidian' : '切换玄墨曜石深色')}
+                aria-label={theme === 'dark' ? 'Switch to Warm Parchment' : 'Switch to Noir Obsidian'}
+                className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer shrink-0"
+              >
+                {theme === 'dark' ? (
+                  <Sun className="h-3.5 w-3.5 stroke-[1.55]" />
+                ) : (
+                  <Moon className="h-3.5 w-3.5 stroke-[1.55]" />
                 )}
               </button>
             )}

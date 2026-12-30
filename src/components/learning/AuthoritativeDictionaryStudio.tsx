@@ -252,20 +252,20 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
   };
 
   return (
-    <div className="space-y-5">
-      {/* Search Bar Card */}
-      <section className="i2-card-elevated p-5 sm:p-6">
+    <div className="space-y-6">
+      {/* Search Bar Section */}
+      <section className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-5 sm:p-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--color-one-accent)]">
-              {isZh ? '权威双语词典 · 多语词源检索' : 'Authoritative Bilingual Dictionary'}
+            <p className="atelier-mono text-[11px] font-medium uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+              {isZh ? '权威双语词典 · 多语词源检索' : 'AUTHORITATIVE BILINGUAL DICTIONARY'}
             </p>
-            <h2 className="qh-serif mt-1 font-serif text-xl font-semibold text-[var(--color-one-text)]">
+            <h2 className="atelier-serif-zh mt-1.5 text-xl font-medium text-[var(--ink-primary)]">
               {isZh ? '权威英汉 / 阿汉双解词典（剑桥标准）' : 'Authoritative Cambridge-Standard Dictionary'}
             </h2>
-            <p className="mt-1 text-xs text-[var(--color-one-text-muted)]">
+            <p className="mt-1 text-xs text-[var(--ink-stone)]">
               {isZh
-                ? '英美发音、CEFR 分级、词形变化、搭配、双语例句和词源，查完可存进生词本。'
+                ? '英美发音、CEFR 分级、词形变化、搭配、双语例句和词源，查完可一键收入生词本。'
                 : 'Live UK/US audio phonetics, CEFR levels, word forms, collocations, bilingual examples, and etymology.'}
             </p>
           </div>
@@ -274,7 +274,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
         <div ref={wrapRef} className="relative mt-4">
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--color-one-text-dim)]" />
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-archive)]" />
               <input
                 type="text"
                 value={query}
@@ -287,7 +287,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                   if (e.key === 'Enter') void lookupWord(query);
                 }}
                 placeholder={isZh ? '输入英文单词、短语或阿拉伯语词汇（如 serendipity、eloquent、حكمة）…' : 'Search any English or Arabic word…'}
-                className="w-full rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-bg)] py-3 pl-10 pr-10 text-sm text-[var(--color-one-text)] placeholder:text-[var(--color-one-text-dim)] focus:border-[var(--color-one-accent)] focus:outline-none"
+                className="w-full rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] py-2.5 pl-10 pr-10 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:border-[var(--accent-brass)] focus:outline-none"
               />
               {query && (
                 <button
@@ -297,7 +297,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                     setSuggestions([]);
                   }}
                   aria-label="Clear"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--color-one-text-dim)] hover:text-[var(--color-one-text)]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -307,7 +307,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               type="button"
               onClick={() => void lookupWord(query)}
               disabled={loading || !query.trim()}
-              className="inline-flex min-h-[46px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[var(--color-one-accent)] px-5 text-xs font-semibold text-[var(--i2-on-brand)] transition hover:opacity-90 disabled:opacity-45"
+              className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-5 text-xs font-medium text-[var(--i2-on-brand)] transition hover:bg-[var(--accent-brass-hover)] disabled:opacity-45"
             >
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
               <span>{isZh ? '查词' : 'Lookup'}</span>
@@ -315,15 +315,15 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
           </div>
 
           {showSuggestions && suggestions.length > 0 && (
-            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] p-1.5">
+            <div className="atelier-popover absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-[6px] p-1">
               {suggestions.map((sug) => (
                 <button
                   key={sug}
                   type="button"
                   onClick={() => void lookupWord(sug)}
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-[var(--color-one-text)] hover:bg-[var(--color-one-surface-soft)]"
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-[4px] px-3 py-2 text-left text-xs text-[var(--ink-primary)] hover:bg-[var(--bg-console)]"
                 >
-                  <Search className="h-3.5 w-3.5 text-[var(--color-one-text-dim)]" />
+                  <Search className="h-3.5 w-3.5 text-[var(--ink-archive)]" />
                   <span>{sug}</span>
                 </button>
               ))}
@@ -333,7 +333,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
 
         {/* Quick featured chips & recent history */}
         <div className="mt-3.5 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-medium text-[var(--color-one-text-dim)]">
+          <span className="text-[11px] font-medium text-[var(--ink-archive)]">
             {isZh ? '精选词条' : 'Featured'}
           </span>
           {FEATURED_WORDS.map((item) => (
@@ -341,17 +341,17 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               key={item.word}
               type="button"
               onClick={() => void lookupWord(item.word)}
-              className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)] px-2.5 py-1 text-xs text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]"
+              className="cursor-pointer rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-console)] px-2.5 py-1 text-xs text-[var(--ink-primary)] transition hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)]"
             >
               <span className="font-medium">{item.word}</span>
-              <span className="ml-1.5 text-[10px] text-[var(--color-one-text-dim)]">{item.tag}</span>
+              <span className="ml-1.5 text-[10px] text-[var(--ink-archive)]">{item.tag}</span>
             </button>
           ))}
         </div>
 
         {history.length > 0 && (
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-one-text-dim)]">
+            <span className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-archive)]">
               <History className="h-3 w-3" />
               {isZh ? '最近查询' : 'Recent'}
             </span>
@@ -360,7 +360,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                 key={w}
                 type="button"
                 onClick={() => void lookupWord(w)}
-                className="cursor-pointer rounded-md px-2 py-0.5 text-[11px] text-[var(--color-one-text-muted)] hover:bg-[var(--color-one-surface-soft)] hover:text-[var(--color-one-text)]"
+                className="cursor-pointer rounded-[4px] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)]"
               >
                 {w}
               </button>
@@ -371,40 +371,40 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
 
       {/* Error / Loading / Rich Dictionary Entry */}
       {error && (
-        <div className="rounded-lg border border-[var(--i2-danger)]/30 bg-[var(--i2-danger)]/10 px-4 py-3 text-xs text-[var(--i2-danger)]">
+        <div className="rounded-[6px] border border-[var(--accent-vermilion)]/35 bg-[var(--accent-vermilion-soft)] px-4 py-3 text-xs text-[var(--accent-vermilion)]">
           {error}
         </div>
       )}
 
       {loading && (
-        <div className="i2-card flex items-center justify-center gap-2.5 py-14 text-sm text-[var(--color-one-text-muted)]">
-          <Loader2 className="h-4 w-4 animate-spin text-[var(--color-one-accent)]" />
+        <div className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] flex items-center justify-center gap-2.5 py-14 text-sm text-[var(--ink-stone)]">
+          <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-brass)]" />
           <span>{isZh ? `正在查询权威词典「${query}」…` : `Looking up "${query}"…`}</span>
         </div>
       )}
 
       {!loading && entry && (
-        <article className="i2-card overflow-hidden">
+        <article className="rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)] overflow-hidden">
           {/* Headword & Phonetics Banner */}
-          <div className="border-b border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/60 p-5 sm:p-6">
+          <div className="border-b border-[var(--hairline)] bg-[var(--bg-console)]/65 p-5 sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
                   <h3
                     dir={entry.language === 'ar' ? 'rtl' : 'ltr'}
-                    className={`font-serif text-3xl font-bold tracking-tight text-[var(--color-one-text)] ${
-                      entry.language === 'ar' ? 'text-4xl' : ''
+                    className={`font-medium tracking-tight text-[var(--ink-primary)] ${
+                      entry.language === 'ar' ? 'atelier-arabic text-4xl' : 'atelier-serif text-3xl'
                     }`}
                   >
                     {entry.word}
                   </h3>
                   {entry.cefrLevel && (
-                    <span className="rounded-md border border-[var(--color-one-accent)]/35 bg-[var(--color-one-accent)]/12 px-2 py-0.5 text-[11px] font-bold tracking-wider text-[var(--color-one-accent)]">
+                    <span className="atelier-mono rounded-[4px] border border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] px-2 py-0.5 text-[11px] font-medium tracking-wider text-[var(--accent-brass)]">
                       CEFR {entry.cefrLevel}
                     </span>
                   )}
                   {entry.root && (
-                    <span className="rounded-md border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-2 py-0.5 text-xs text-[var(--color-one-text-muted)]">
+                    <span className="rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 text-xs text-[var(--ink-stone)]">
                       {isZh ? `词根 ${entry.root}` : `Root ${entry.root}`}
                     </span>
                   )}
@@ -417,37 +417,37 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                       <button
                         type="button"
                         onClick={() => playPronunciation(entry.word, entry.ukAudioUrl || entry.audioUrl, 'en-GB')}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-3 py-1.5 text-xs text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--ink-primary)] transition hover:border-[var(--accent-brass)]"
                       >
-                        <Volume2 className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
-                        <span className="font-semibold">UK</span>
-                        <span className="font-mono text-[var(--color-one-text-muted)]">{entry.ukPhonetic || entry.reading || '/.../'}</span>
+                        <Volume2 className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
+                        <span className="atelier-mono font-medium">UK</span>
+                        <span className="font-mono text-[var(--ink-stone)]">{entry.ukPhonetic || entry.reading || '/.../'}</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => playPronunciation(entry.word, entry.usAudioUrl || entry.audioUrl, 'en-US')}
-                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-3 py-1.5 text-xs text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--ink-primary)] transition hover:border-[var(--accent-brass)]"
                       >
-                        <Volume2 className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
-                        <span className="font-semibold">US</span>
-                        <span className="font-mono text-[var(--color-one-text-muted)]">{entry.usPhonetic || entry.reading || '/.../'}</span>
+                        <Volume2 className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
+                        <span className="atelier-mono font-medium">US</span>
+                        <span className="font-mono text-[var(--ink-stone)]">{entry.usPhonetic || entry.reading || '/.../'}</span>
                       </button>
                     </>
                   ) : (
                     <button
                       type="button"
                       onClick={() => playPronunciation(entry.word, undefined, entry.language === 'ar' ? 'ar-SA' : 'en-US')}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] px-3 py-1.5 text-xs text-[var(--color-one-text)] transition hover:border-[var(--color-one-accent)]"
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-[4px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3 py-1.5 text-xs text-[var(--ink-primary)] transition hover:border-[var(--accent-brass)]"
                     >
-                      <Volume2 className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+                      <Volume2 className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                       <span>{entry.reading || (isZh ? '朗读发音' : 'Listen')}</span>
                     </button>
                   )}
                 </div>
 
                 {entry.wordForms.length > 0 && (
-                  <p className="mt-2.5 text-xs text-[var(--color-one-text-muted)]">
-                    <span className="font-medium text-[var(--color-one-text-dim)]">{isZh ? '词形变化：' : 'Word forms: '}</span>
+                  <p className="mt-2.5 text-xs text-[var(--ink-stone)]">
+                    <span className="font-medium text-[var(--ink-archive)]">{isZh ? '词形变化：' : 'Word forms: '}</span>
                     {entry.wordForms.join(' · ')}
                   </p>
                 )}
@@ -457,10 +457,10 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                 type="button"
                 onClick={() => void saveToVocabBank()}
                 disabled={saving}
-                className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold transition ${
+                className={`inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[4px] px-3.5 text-xs font-medium transition ${
                   savedWord === entry.word
-                    ? 'bg-[var(--i2-success)] text-[var(--i2-on-brand)]'
-                    : 'border border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]'
+                    ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                    : 'border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)]'
                 }`}
               >
                 {savedWord === entry.word ? <Check className="h-3.5 w-3.5" /> : <BookmarkPlus className="h-3.5 w-3.5" />}
@@ -470,12 +470,12 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
             {saveFeedback && (
               <p
                 role="status"
-                className={`mt-3 rounded-lg border px-3 py-2 text-xs ${
+                className={`mt-3 rounded-[4px] border px-3 py-2 text-xs ${
                   saveFeedback.tone === 'success'
-                    ? 'border-[var(--i2-success)]/35 bg-[var(--i2-success)]/10 text-[var(--i2-success)]'
+                    ? 'border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
                     : saveFeedback.tone === 'info'
-                      ? 'border-[var(--color-one-border-strong)] bg-[var(--color-one-surface)] text-[var(--color-one-text-muted)]'
-                      : 'border-[var(--i2-warning)]/35 bg-[var(--i2-warning)]/10 text-[var(--i2-warning)]'
+                      ? 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[var(--ink-stone)]'
+                      : 'border-[var(--accent-vermilion)]/35 bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)]'
                 }`}
               >
                 {saveFeedback.text}
@@ -486,62 +486,62 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
           {/* Senses + Side Info Grid */}
           <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.45fr_0.85fr]">
             {/* Left: Numbered Cambridge-Style Bilingual Senses */}
-            <div className="space-y-5">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[var(--color-one-text-dim)]">
-                <BookOpen className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+            <div className="space-y-4">
+              <div className="atelier-mono flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-[var(--ink-archive)]">
+                <BookOpen className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                 <span>{isZh ? '双解义项与地道例句' : 'Bilingual Definitions & Examples'}</span>
               </div>
 
               {entry.senses.length > 0 ? (
-                <ol className="space-y-4">
+                <ol className="divide-y divide-[var(--hairline)] border-t border-[var(--hairline)]">
                   {entry.senses.map((sense, idx) => (
                     <li
                       key={idx}
-                      className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4"
+                      className="py-4 first:pt-3"
                     >
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-[var(--color-one-accent)]/15 text-[11px] font-bold text-[var(--color-one-accent)]">
+                        <span className="atelier-mono inline-flex h-5 w-5 items-center justify-center rounded-[4px] bg-[var(--accent-brass-soft)] text-[11px] font-medium text-[var(--accent-brass)]">
                           {idx + 1}
                         </span>
-                        <span className="rounded bg-[var(--color-one-accent)]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--color-one-accent)]">
+                        <span className="rounded-[4px] bg-[var(--bg-console)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--accent-brass)]">
                           {sense.partOfSpeech}
                         </span>
                         {sense.cefr && (
-                          <span className="rounded border border-[var(--color-one-border-strong)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--color-one-text-muted)]">
+                          <span className="atelier-mono rounded-[4px] border border-[var(--hairline-strong)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-stone)]">
                             {sense.cefr}
                           </span>
                         )}
                         {sense.guideword && (
-                          <span className="text-xs font-semibold text-[var(--color-one-text)]">
+                          <span className="text-xs font-medium text-[var(--ink-primary)]">
                             【{sense.guideword}】
                           </span>
                         )}
                       </div>
 
                       {sense.definitionZh && (
-                        <p className="mt-2.5 text-[15px] font-medium leading-relaxed text-[var(--color-one-text)]">
+                        <p className="mt-2.5 text-[15px] font-medium leading-relaxed text-[var(--ink-primary)]">
                           {sense.definitionZh}
                         </p>
                       )}
                       {sense.definitionEn && (
-                        <p className="mt-1 text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                        <p className="mt-1 text-xs leading-relaxed text-[var(--ink-stone)]">
                           {sense.definitionEn}
                         </p>
                       )}
 
                       {sense.examples.length > 0 && (
-                        <div className="mt-3 space-y-2 border-l-2 border-[var(--color-one-accent)]/40 pl-3">
+                        <div className="mt-3 space-y-2 border-l border-[var(--accent-brass)]/45 pl-3">
                           {sense.examples.map((ex, exIdx) => (
                             <div key={exIdx} className="group flex items-start justify-between gap-2">
                               <div className="min-w-0">
                                 <p
                                   dir={entry.language === 'ar' ? 'rtl' : 'ltr'}
-                                  className="text-xs leading-relaxed text-[var(--color-one-text)]"
+                                  className="text-xs leading-relaxed text-[var(--ink-primary)]"
                                 >
                                   {ex.en}
                                 </p>
                                 {ex.zh && (
-                                  <p className="mt-0.5 text-[11px] text-[var(--color-one-text-muted)]">
+                                  <p className="mt-0.5 text-[11px] text-[var(--ink-stone)]">
                                     {ex.zh}
                                   </p>
                                 )}
@@ -556,7 +556,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                                   )
                                 }
                                 title={isZh ? '朗读例句' : 'Listen to example'}
-                                className="shrink-0 cursor-pointer rounded-lg p-1 text-[var(--color-one-text-dim)] hover:bg-[var(--color-one-surface)] hover:text-[var(--color-one-accent)]"
+                                className="shrink-0 cursor-pointer rounded-[4px] p-1 text-[var(--ink-archive)] hover:bg-[var(--bg-console)] hover:text-[var(--accent-brass)]"
                               >
                                 <Volume2 className="h-3.5 w-3.5" />
                               </button>
@@ -568,7 +568,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                   ))}
                 </ol>
               ) : (
-                <p className="text-xs text-[var(--color-one-text-muted)]">
+                <p className="text-xs text-[var(--ink-stone)]">
                   {isZh ? '未找到精确释义，请检查拼写后重试。' : 'No definitions found.'}
                 </p>
               )}
@@ -577,15 +577,15 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
             {/* Right: Collocations, Usage Note, Etymology, Synonyms/Antonyms */}
             <div className="space-y-4">
               {entry.collocations.length > 0 && (
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
-                  <h4 className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-one-accent)]">
+                <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4">
+                  <h4 className="atelier-mono text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--accent-brass)]">
                     {isZh ? '高频搭配 Collocations' : 'Collocations'}
                   </h4>
-                  <ul className="mt-2.5 space-y-2 text-xs">
+                  <ul className="mt-2.5 divide-y divide-[var(--hairline)] text-xs">
                     {entry.collocations.map((col, idx) => (
-                      <li key={idx} className="flex items-start justify-between gap-2">
-                        <span className="font-medium text-[var(--color-one-text)]">{col.phrase}</span>
-                        {col.zh && <span className="shrink-0 text-[var(--color-one-text-muted)]">{col.zh}</span>}
+                      <li key={idx} className="flex items-start justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                        <span className="font-medium text-[var(--ink-primary)]">{col.phrase}</span>
+                        {col.zh && <span className="shrink-0 text-[var(--ink-stone)]">{col.zh}</span>}
                       </li>
                     ))}
                   </ul>
@@ -593,33 +593,33 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
               )}
 
               {entry.usageNote && (
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
-                  <h4 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--color-one-text)]">
-                    <BookOpen className="h-3.5 w-3.5 text-[var(--color-one-accent)]" />
+                <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4">
+                  <h4 className="flex items-center gap-1.5 text-xs font-medium text-[var(--ink-primary)]">
+                    <BookOpen className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                     <span>{isZh ? '用法与语域辨析' : 'Usage Note'}</span>
                   </h4>
-                  <p className="mt-2 text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                  <p className="mt-2 text-xs leading-relaxed text-[var(--ink-stone)]">
                     {entry.usageNote}
                   </p>
                 </div>
               )}
 
               {entry.etymology && (
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4">
-                  <h4 className="text-xs font-semibold text-[var(--color-one-text)]">
+                <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4">
+                  <h4 className="text-xs font-medium text-[var(--ink-primary)]">
                     {isZh ? '词源解析 Etymology' : 'Etymology'}
                   </h4>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--color-one-text-muted)]">
+                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--ink-stone)]">
                     {entry.etymology}
                   </p>
                 </div>
               )}
 
               {(entry.synonyms.length > 0 || entry.antonyms.length > 0 || entry.related.length > 0) && (
-                <div className="rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface-soft)]/50 p-4 space-y-3">
+                <div className="rounded-[6px] border border-[var(--hairline)] bg-[var(--bg-console)] p-4 space-y-3">
                   {entry.synonyms.length > 0 && (
                     <div>
-                      <p className="text-[11px] font-semibold text-[var(--color-one-text-dim)]">
+                      <p className="text-[11px] font-medium text-[var(--ink-archive)]">
                         {isZh ? '近义词 Synonyms' : 'Synonyms'}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -628,7 +628,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                             key={s}
                             type="button"
                             onClick={() => void lookupWord(s)}
-                            className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[11px] text-[var(--color-one-text)] hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]"
+                            className="cursor-pointer rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)]"
                           >
                             {s}
                           </button>
@@ -638,7 +638,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                   )}
                   {entry.antonyms.length > 0 && (
                     <div>
-                      <p className="text-[11px] font-semibold text-[var(--color-one-text-dim)]">
+                      <p className="text-[11px] font-medium text-[var(--ink-archive)]">
                         {isZh ? '反义词 Antonyms' : 'Antonyms'}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -647,7 +647,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                             key={a}
                             type="button"
                             onClick={() => void lookupWord(a)}
-                            className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[11px] text-[var(--color-one-text-muted)] hover:border-[var(--i2-danger)] hover:text-[var(--i2-danger)]"
+                            className="cursor-pointer rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] hover:border-[var(--accent-vermilion)] hover:text-[var(--accent-vermilion)]"
                           >
                             {a}
                           </button>
@@ -657,7 +657,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                   )}
                   {entry.related.length > 0 && (
                     <div>
-                      <p className="text-[11px] font-semibold text-[var(--color-one-text-dim)]">
+                      <p className="text-[11px] font-medium text-[var(--ink-archive)]">
                         {isZh ? '联想拓展词汇' : 'Related Terms'}
                       </p>
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -666,7 +666,7 @@ export const AuthoritativeDictionaryStudio: React.FC<{ lang: Language }> = ({ la
                             key={r}
                             type="button"
                             onClick={() => void lookupWord(r)}
-                            className="cursor-pointer rounded-lg border border-[var(--color-one-border)] bg-[var(--color-one-surface)] px-2 py-0.5 text-[11px] text-[var(--color-one-text-muted)] hover:border-[var(--color-one-accent)] hover:text-[var(--color-one-accent)]"
+                            className="cursor-pointer rounded-[4px] border border-[var(--hairline)] bg-[var(--bg-elevated)] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)]"
                           >
                             {r}
                           </button>

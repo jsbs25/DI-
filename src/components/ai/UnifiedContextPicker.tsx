@@ -3,11 +3,11 @@ import {
   BookOpen,
   CalendarClock,
   Check,
+  Globe,
   Languages,
   Layers,
   Loader2,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types/index.ts';
@@ -278,7 +278,7 @@ export const UnifiedContextPicker: React.FC<UnifiedContextPickerProps> = ({
         : chip.source === 'vocab'
           ? Languages
           : chip.source === 'translation'
-            ? Sparkles
+            ? Globe
             : chip.source === 'schedule'
               ? CalendarClock
               : Layers;
@@ -293,13 +293,13 @@ export const UnifiedContextPicker: React.FC<UnifiedContextPickerProps> = ({
         }}
         className={`flex w-full items-center gap-2.5 px-3 py-2 text-left transition-colors cursor-pointer ${
           isAttached
-            ? 'bg-[#B83B2A]/[0.07] text-[var(--ink-primary)]'
-            : 'hover:bg-[#141413]/[0.035] text-[var(--ink-primary)]'
+            ? 'bg-[var(--accent-brass-soft)] text-[var(--ink-primary)]'
+            : 'hover:bg-[var(--bg-console)] text-[var(--ink-primary)]'
         }`}
       >
         <Icon
           className={`h-3.5 w-3.5 shrink-0 ${
-            isAttached ? 'text-[#B83B2A]' : 'text-[var(--ink-stone)]'
+            isAttached ? 'text-[var(--accent-brass)]' : 'text-[var(--ink-stone)]'
           }`}
         />
         <div className="min-w-0 flex-1">
@@ -316,7 +316,7 @@ export const UnifiedContextPicker: React.FC<UnifiedContextPickerProps> = ({
         <span
           className={`flex h-4.5 w-4.5 shrink-0 items-center justify-center rounded-full border text-[10px] ${
             isAttached
-              ? 'border-[#B83B2A] bg-[#B83B2A] text-white'
+              ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
               : 'border-[var(--hairline-strong)] text-transparent'
           }`}
         >
@@ -330,10 +330,10 @@ export const UnifiedContextPicker: React.FC<UnifiedContextPickerProps> = ({
     <div
       role="dialog"
       aria-label={isZh ? '引用全站上下文' : 'Attach unified context'}
-      className="mb-2 overflow-hidden rounded-xl border border-[var(--hairline-strong)] bg-[#FCFBF8] shadow-[0_14px_38px_rgba(20,20,19,0.12)]"
+      className="mb-2 overflow-hidden rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] shadow-[0_16px_44px_rgba(0,0,0,0.34)]"
     >
       {/* Header + Search Input */}
-      <div className="flex items-center gap-2 border-b border-[var(--hairline)] bg-[#F6F5F0] px-3 py-2">
+      <div className="flex items-center gap-2 border-b border-[var(--hairline)] bg-[var(--bg-console)] px-3 py-2">
         <Search className="h-3.5 w-3.5 shrink-0 text-[var(--ink-archive)]" />
         <input
           ref={searchInputRef}
@@ -354,13 +354,13 @@ export const UnifiedContextPicker: React.FC<UnifiedContextPickerProps> = ({
           className="min-w-0 flex-1 bg-transparent text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
         />
         {(searching || ctxLoading) && (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--ink-archive)]" />
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-brass)]" />
         )}
         <button
           type="button"
           onClick={onClose}
           aria-label={isZh ? '关闭上下文选择器' : 'Close context picker'}
-          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-stone)] hover:bg-[#141413]/[0.06] hover:text-[var(--ink-primary)] cursor-pointer"
+          className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-stone)] hover:bg-[var(--bg-elevated)] hover:text-[var(--ink-primary)] cursor-pointer"
         >
           <X className="h-3.5 w-3.5" />
         </button>
@@ -382,8 +382,8 @@ export const UnifiedContextPicker: React.FC<UnifiedContextPickerProps> = ({
             onClick={() => setTab(t.id)}
             className={`rounded-md px-2 py-0.5 transition-colors cursor-pointer ${
               tab === t.id
-                ? 'bg-[#141413] text-[#F4F3EE] font-medium'
-                : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.05] hover:text-[var(--ink-primary)]'
+                ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
+                : 'text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)]'
             }`}
           >
             {isZh ? t.zh : t.en}

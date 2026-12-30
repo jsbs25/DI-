@@ -29,7 +29,6 @@ import {
   Maximize2,
   Mic,
   Monitor,
-  MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
   Pause,
@@ -3370,96 +3369,96 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
     statusMessage && /失败|权限|拒绝|无法|错误|error|denied|failed|未检测/i.test(statusMessage),
   );
 
-  const renderTelemetryHudPill = () => (
-    <div
-      className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong,#D6D2C7)] bg-[#FAF9F5]/85 px-2.5 py-1 text-[11px] text-[var(--ink-stone,#5E5C56)] shrink-0"
-      title={copy.shortcutsHint}
-    >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${
-          acousticTelemetry?.speechActive || (isRecording && !isPaused)
-            ? 'bg-emerald-500 animate-pulse'
-            : isRecording
-              ? 'bg-amber-500'
-              : 'bg-[#A6A298]'
-        }`}
-      />
-      <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-primary,#141413)]">
-        {audioSource === 'system' ? (
-          <Monitor className="w-3 h-3 text-[var(--accent-vermilion,#C04A38)]" />
-        ) : (
-          <Mic className="w-3 h-3" />
-        )}
-        <span>{audioSource === 'system' ? copy.systemAudioSource : copy.micSource}</span>
-      </span>
-      <span aria-hidden="true" className="opacity-40">·</span>
-      <span className="font-mono tabular-nums">
-        {telemetryLatencyMs !== null
-          ? `${firstPartialMs !== null ? copy.firstPartialLabel : copy.rttLabel} ${telemetryLatencyMs}ms`
-          : effectiveOffline
-            ? '0ms'
-            : '--ms'}
-      </span>
-      <span aria-hidden="true" className="opacity-40">·</span>
-      <span
-        className={`px-1.5 py-0.2 rounded-full text-[10px] font-semibold ${
-          subtitleStability === 'final'
-            ? 'bg-emerald-500/12 text-emerald-700'
-            : subtitleStability === 'stable'
-              ? 'bg-sky-500/12 text-sky-700'
-              : 'bg-amber-500/15 text-amber-700'
-        }`}
+  const renderTelemetryHudPill = () => {
+    if (!isRecording && firstPartialMs === null && wsRttMs === null) return null;
+    const isLivePulse = Boolean(acousticTelemetry?.speechActive || (isRecording && !isPaused));
+    return (
+      <div
+        className="hidden md:inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-2.5 py-1 text-[11px] text-[var(--ink-stone)] shrink-0"
+        title={copy.shortcutsHint}
       >
-        {stabilityLabel}
-      </span>
-      {telemetryDialectLabel && (
-        <>
-          <span aria-hidden="true" className="opacity-40">·</span>
-          <span className="max-w-[96px] truncate">{telemetryDialectLabel}</span>
-        </>
-      )}
-      {engineHealth && engineHealth.droppedFrames > 0 && (
         <span
-          className="px-1.5 rounded-full bg-amber-500/15 text-amber-700 font-mono text-[10px]"
-          title={engineHealth.message}
-        >
-          -{engineHealth.droppedFrames}f
+          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+            isLivePulse
+              ? 'bg-[var(--accent-vermilion)] animate-pulse'
+              : 'bg-[var(--accent-brass)]'
+          }`}
+        />
+        <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-primary)]">
+          {audioSource === 'system' ? (
+            <Monitor className="w-3 h-3 text-[var(--accent-brass)]" />
+          ) : (
+            <Mic className="w-3 h-3 text-[var(--ink-stone)]" />
+          )}
+          <span>{audioSource === 'system' ? copy.systemAudioSource : copy.micSource}</span>
         </span>
-      )}
-    </div>
-  );
+        <span aria-hidden="true" className="opacity-35">·</span>
+        <span className="atelier-mono text-[10.5px] tabular-nums text-[var(--ink-stone)]">
+          {telemetryLatencyMs !== null
+            ? `${firstPartialMs !== null ? copy.firstPartialLabel : copy.rttLabel} ${telemetryLatencyMs}ms`
+            : effectiveOffline
+              ? '0ms'
+              : 'LIVE'}
+        </span>
+        <span aria-hidden="true" className="opacity-35">·</span>
+        <span
+          className={`px-1.5 py-0.5 rounded-[4px] text-[10px] font-medium ${
+            subtitleStability === 'final' || subtitleStability === 'stable'
+              ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+              : 'border border-[var(--hairline-strong)] text-[var(--ink-stone)]'
+          }`}
+        >
+          {stabilityLabel}
+        </span>
+        {telemetryDialectLabel && (
+          <>
+            <span aria-hidden="true" className="opacity-35">·</span>
+            <span className="max-w-[96px] truncate text-[var(--ink-stone)]">{telemetryDialectLabel}</span>
+          </>
+        )}
+        {engineHealth && engineHealth.droppedFrames > 0 && (
+          <span
+            className="px-1.5 rounded-[4px] bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)] font-mono text-[10px]"
+            title={engineHealth.message}
+          >
+            -{engineHealth.droppedFrames}f
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="h-full w-full flex flex-col overflow-hidden select-none bg-transparent text-[var(--ink-primary)] transition-colors duration-200 relative">
-      {/* Single Serene 54px Top Bar */}
+      {/* Single Serene 52px Top Bar */}
       {!uliOpen && (simpleMode || faceToFaceMode) ? (
-        <header className="grid h-[54px] shrink-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
-          {/* Left: Back + Title + Live Telemetry HUD */}
-          <div className="flex items-center gap-2 min-w-0 justify-self-start">
+        <header className="grid h-[52px] shrink-0 grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/92 backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)] z-20">
+          {/* Left: Back + Title + Live Telemetry HUD (active only) */}
+          <div className="flex items-center gap-2.5 min-w-0 justify-self-start">
             {onNavigateHome && (
               <button
                 type="button"
                 onClick={onNavigateHome}
                 aria-label="返回主页"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4 stroke-[1.55]" />
               </button>
             )}
-            <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] whitespace-nowrap">
+            <span className="atelier-serif-zh text-[15px] font-normal tracking-[0.06em] text-[var(--ink-primary)] whitespace-nowrap">
               {copy.title}
             </span>
             {isRecording && !isPaused && <span className="atelier-vermilion-dot is-active" />}
             {renderTelemetryHudPill()}
           </div>
 
-          {/* Center: Single Quiet Language Direction Control */}
+          {/* Center: Refined Language Pair Selector */}
           <div className="flex items-center justify-center gap-1 sm:gap-1.5 min-w-0 justify-self-center">
             {/* Mobile (<sm): compact zero-overflow direction trigger */}
             <button
               type="button"
               onClick={() => setMoreMenuOpen(true)}
-              className="sm:hidden inline-flex h-8 max-w-[168px] items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[#FAF9F5]/90 px-2.5 text-[12px] text-[var(--ink-primary)] cursor-pointer"
+              className="sm:hidden inline-flex h-8 max-w-[168px] items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2.5 text-[12px] text-[var(--ink-primary)] cursor-pointer"
               aria-label={copy.swapLanguages}
             >
               <span className="truncate">
@@ -3467,22 +3466,26 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   ? 'Auto'
                   : (GLOBAL_LANGUAGES.find((l) => l.code === sourceLang)?.zh || sourceLang).replace(/（.*?）/g, '')}
               </span>
-              <ArrowLeftRight className="w-3 h-3 shrink-0 text-[var(--ink-archive)]" />
+              <ArrowLeftRight className="w-3 h-3 shrink-0 text-[var(--accent-brass)]" />
               <span className="truncate">
                 {(TARGET_LANGUAGES.find((l) => l.code === targetLang)?.zh || targetLang).replace(/（.*?）/g, '')}
               </span>
             </button>
 
             {/* Tablet & Desktop (sm+): direct inline language selectors */}
-            <div className="hidden sm:flex items-center gap-1.5 min-w-0">
+            <div className="hidden sm:flex items-center gap-1 min-w-0 rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/80 px-1.5 py-0.5">
               <select
                 aria-label="源语言"
                 value={sourceLang}
                 onChange={(e) => setSourceLang(e.target.value)}
-                className="max-w-[175px] truncate rounded-[6px] bg-transparent px-2 py-1 !text-[12.5px] text-[var(--ink-primary)] hover:bg-[#141413]/[0.04] outline-none cursor-pointer transition-colors"
+                className="max-w-[168px] truncate rounded-[5px] bg-transparent px-2 py-1 !text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--bg-console)] outline-none cursor-pointer transition-colors"
               >
                 {GLOBAL_LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
+                  <option
+                    key={l.code}
+                    value={l.code}
+                    className="bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                  >
                     {lang === 'en' ? l.en : lang === 'ar' ? l.native : l.zh}
                   </option>
                 ))}
@@ -3492,7 +3495,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 onClick={handleSwapLanguages}
                 aria-label={copy.swapLanguages}
                 title={`${copy.swapLanguages} (S)`}
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[5px] text-[var(--ink-archive)] hover:bg-[var(--bg-console)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
                 <ArrowLeftRight className="w-3.5 h-3.5 stroke-[1.5]" />
               </button>
@@ -3500,10 +3503,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 aria-label="目标输出语言"
                 value={targetLang}
                 onChange={(e) => setTargetLang(e.target.value)}
-                className="max-w-[155px] truncate rounded-[6px] bg-transparent px-2 py-1 !text-[12.5px] text-[var(--ink-primary)] hover:bg-[#141413]/[0.04] outline-none cursor-pointer transition-colors"
+                className="max-w-[155px] truncate rounded-[5px] bg-transparent px-2 py-1 !text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--bg-console)] outline-none cursor-pointer transition-colors"
               >
                 {TARGET_LANGUAGES.map((l) => (
-                  <option key={l.code} value={l.code}>
+                  <option
+                    key={l.code}
+                    value={l.code}
+                    className="bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
+                  >
                     {lang === 'en' ? l.en : lang === 'ar' ? l.native : l.zh}
                   </option>
                 ))}
@@ -3511,12 +3518,12 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             </div>
           </div>
 
-          {/* Right: Quiet Auto-Speak Icon + More Drawer */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 justify-self-end">
+          {/* Right: Clean Audio Output + More Icon */}
+          <div className="flex items-center gap-1 shrink-0 justify-self-end">
             {effectiveOffline && (
               <span
                 title={copy.offlineReady}
-                className="inline-flex h-8 w-8 items-center justify-center text-[var(--accent-vermilion)]"
+                className="inline-flex h-8 w-8 items-center justify-center text-[var(--accent-brass)]"
               >
                 <WifiOff className="w-3.5 h-3.5 stroke-[1.6]" />
               </span>
@@ -3528,8 +3535,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               aria-label={autoSpeak ? copy.muteTts : copy.unmuteTts}
               className={`flex h-8 w-8 items-center justify-center rounded-[6px] transition-colors cursor-pointer ${
                 autoSpeak
-                  ? 'text-[var(--accent-vermilion)] hover:bg-[#141413]/[0.04]'
-                  : 'text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)]'
+                  ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                  : 'text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)]'
               }`}
             >
               {autoSpeak ? <Volume2 className="w-4 h-4 stroke-[1.55]" /> : <VolumeX className="w-4 h-4 stroke-[1.55]" />}
@@ -3539,15 +3546,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               onClick={() => setMoreMenuOpen(true)}
               title={copy.moreSettings}
               aria-label={copy.moreSettings}
-              className="inline-flex h-8 w-8 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-[6px] text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
             >
-              <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5 stroke-[1.55]" />
-              <span className="hidden sm:inline">{copy.moreSettings}</span>
+              <SlidersHorizontal className="w-4 h-4 stroke-[1.55]" />
             </button>
           </div>
         </header>
       ) : (
-      <header className="h-[54px] px-3 sm:px-6 border-b border-[var(--hairline)] bg-[rgba(244,243,238,0.94)] backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
+      <header className="h-[52px] px-3 sm:px-6 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/92 backdrop-blur-md flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-20">
         {/* Left: Back + Brand + Live Telemetry HUD */}
         <div className="flex items-center gap-2 shrink-0 min-w-0">
           {onNavigateHome && (
@@ -3555,23 +3561,23 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               type="button"
               onClick={onNavigateHome}
               aria-label="返回主页"
-              className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+              className="h-8 w-8 rounded-[6px] inline-flex items-center justify-center text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
           )}
           <div className="flex items-center gap-2 min-w-0">
-            <span className="text-[14px] font-semibold tracking-tight text-[var(--nh-ink)] whitespace-nowrap">
+            <span className="atelier-serif-zh text-[15px] font-normal tracking-[0.05em] text-[var(--ink-primary)] whitespace-nowrap">
               {copy.title}
             </span>
             {renderTelemetryHudPill()}
           </div>
         </div>
 
-        {/* Center: Clean Floating Pill Mode Switcher */}
+        {/* Center: Hairline Mode Switcher */}
         <nav
           aria-label="核心工作模式"
-          className="flex items-center gap-0.5 p-1 rounded-full border border-[var(--nh-border)] bg-[var(--nh-surface-muted)] max-w-full overflow-x-auto shrink min-w-0"
+          className="flex items-center gap-0.5 p-0.5 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] max-w-full overflow-x-auto shrink min-w-0"
         >
           {MODE_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -3586,10 +3592,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   setFaceToFaceMode(false);
                   void handleSwitchMode(item.id);
                 }}
-                className={`min-h-[30px] px-3 sm:px-4 py-1 rounded-full text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`h-7 px-3 sm:px-3.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-[var(--nh-signal)] text-white font-semibold shadow-xs'
-                    : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                    ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-semibold'
+                    : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -3600,10 +3606,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
           <button
             type="button"
             onClick={() => setUliOpen(true)}
-            className={`min-h-[30px] px-3 sm:px-4 py-1 rounded-full text-xs sm:text-[13px] font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-7 px-3 sm:px-3.5 rounded-[6px] text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
               uliOpen
-                ? 'bg-[var(--nh-signal)] text-white font-semibold shadow-xs'
-                : 'text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-semibold'
+                : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
             }`}
           >
             <Cpu className="w-3.5 h-3.5 shrink-0" />
@@ -3620,12 +3626,12 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 onClick={() => setDualLayout((l) => (l === 'side_by_side' ? 'stacked_arabic' : 'side_by_side'))}
                 title={dualLayout === 'side_by_side' ? '切换上下阿语优化排版' : '切换左右对照排版'}
                 aria-label="切换排版"
-                className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+                className="h-8 w-8 rounded-[6px] inline-flex items-center justify-center text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 {dualLayout === 'side_by_side' ? (
                   <Columns2 className="w-4 h-4" />
                 ) : (
-                  <Rows2 className="w-4 h-4 text-[var(--nh-signal)]" />
+                  <Rows2 className="w-4 h-4 text-[var(--accent-brass)]" />
                 )}
               </button>
 
@@ -3634,16 +3640,16 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 onClick={() => setCognitiveOpen((v) => !v)}
                 title={copy.cognitiveNotes}
                 aria-label={copy.cognitiveNotes}
-                className={`min-h-[34px] px-2.5 sm:px-3 rounded-full border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`h-8 px-2.5 rounded-[6px] border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer ${
                   cognitiveOpen
-                    ? 'border-[var(--nh-signal-border)] bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                    : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)] hover:bg-[var(--nh-surface-muted)]'
+                    ? 'border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                    : 'border-[var(--hairline-strong)] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-console)]'
                 }`}
               >
                 {cognitiveOpen ? <PanelRightClose className="w-3.5 h-3.5" /> : <PanelRightOpen className="w-3.5 h-3.5" />}
                 <span className="hidden md:inline">{copy.cognitiveNotes}</span>
                 {drawerBadgeCount > 0 && (
-                  <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-[var(--nh-signal)] text-white">
+                  <span className="px-1.5 py-0.2 rounded-[4px] text-[10px] font-mono bg-[var(--accent-brass)] text-[var(--i2-on-brand)]">
                     {drawerBadgeCount}
                   </span>
                 )}
@@ -3654,7 +3660,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 onClick={() => setImmersiveOpen(true)}
                 title={`${copy.modeImmersive} (F)`}
                 aria-label={copy.modeImmersive}
-                className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+                className="h-8 w-8 rounded-[6px] inline-flex items-center justify-center text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 <Maximize2 className="w-4 h-4" />
               </button>
@@ -3666,7 +3672,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             onClick={openHistoryDrawer}
             aria-label="历史归档"
             title="历史归档"
-            className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-[6px] inline-flex items-center justify-center text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
           >
             <History className="w-4 h-4" />
           </button>
@@ -3679,7 +3685,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               setSimpleMode(true);
             }}
             title={copy.modeSimple}
-            className="min-h-[34px] px-2.5 sm:px-3 rounded-full border border-[var(--nh-border)] text-xs font-medium text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors whitespace-nowrap cursor-pointer"
+            className="h-8 px-2.5 rounded-[6px] border border-[var(--hairline-strong)] text-xs font-medium text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors whitespace-nowrap cursor-pointer"
           >
             {copy.modeSimple}
           </button>
@@ -3688,7 +3694,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             onClick={() => setSettingsOpen(true)}
             aria-label={copy.moreSettings}
             title={copy.moreSettings}
-            className="min-h-[34px] min-w-[34px] rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted)] hover:bg-[var(--nh-surface-muted)] hover:text-[var(--nh-ink)] transition-colors cursor-pointer"
+            className="h-8 w-8 rounded-[6px] inline-flex items-center justify-center text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4" />
           </button>
@@ -3745,6 +3751,24 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               onSaveWord={saveVocabEntry}
               onSpeakWord={speakBrowserFallback}
               onOpenQuickText={() => setTextOpen(true)}
+              onStartRecording={() => void handleStartSession()}
+              onSelectQuickMode={(targetMode) => {
+                setUliOpen(false);
+                if (targetMode === 'dual') {
+                  setFaceToFaceMode(false);
+                  setSimpleMode(false);
+                  setCoreMode('classroom');
+                } else if (targetMode === 'face') {
+                  setSimpleMode(false);
+                  setFaceToFaceMode(true);
+                  setBidirectionalEnabled(true);
+                } else {
+                  setFaceToFaceMode(false);
+                  setCoreMode('realtime');
+                  setSimpleMode(true);
+                  void handleStartSession();
+                }
+              }}
               onBookmarkParagraph={handleBookmarkParagraph}
               onInspectParagraphUli={(para) => {
                 setSimpleMode(false);
@@ -3837,13 +3861,13 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         </div>
       )}
 
-      {/* Always-Visible Floating Studio Control Bar + Quick Text Drawer + Error Banner (REGARDLESS of simpleMode!) */}
+      {/* Always-Visible Noir Obsidian Precision Console + Quick Text Drawer + Error Banner */}
       {(!uliOpen || isRecording) && (
-        <div className="pointer-events-none px-3 sm:px-6 pb-3 sm:pb-4 pt-1 shrink-0 z-20">
+        <div className="pointer-events-none px-3 sm:px-6 pb-3 sm:pb-5 pt-1 shrink-0 z-20">
           <div className="max-w-5xl mx-auto space-y-2 pointer-events-auto">
-            {/* Persistent Error / Fallback Status Banner (visible in EVERY mode including simpleMode) */}
+            {/* Persistent Error / Fallback Status Banner */}
             {statusMessage && isStatusAlert && (
-              <div className="mx-auto max-w-2xl rounded-xl border border-[var(--accent-vermilion,#C04A38)]/35 bg-[#FAF9F5]/95 backdrop-blur-md px-3.5 py-2 shadow-sm flex items-center justify-between gap-2 text-[12px] text-[var(--accent-vermilion,#C04A38)]">
+              <div className="mx-auto max-w-2xl rounded-[10px] border border-[var(--accent-vermilion)]/40 bg-[var(--bg-elevated)]/95 backdrop-blur-md px-3.5 py-2 shadow-[0_12px_32px_rgba(0,0,0,0.35)] flex items-center justify-between gap-2 text-[12px] text-[var(--accent-vermilion)]">
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span className="truncate">{statusMessage}</span>
@@ -3853,7 +3877,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     <button
                       type="button"
                       onClick={() => setTextOpen(true)}
-                      className="px-2.5 py-1 rounded-lg bg-[var(--accent-vermilion,#C04A38)] text-white text-[11px] font-medium cursor-pointer"
+                      className="px-2.5 py-1 rounded-[6px] bg-[var(--accent-vermilion)] text-[#F8F3EC] text-[11px] font-medium cursor-pointer"
                     >
                       {copy.fallbackTextPrompt}
                     </button>
@@ -3862,7 +3886,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     type="button"
                     onClick={() => setStatusMessage('')}
                     aria-label={copy.dismiss}
-                    className="h-6 w-6 rounded-md inline-flex items-center justify-center hover:bg-black/5 cursor-pointer"
+                    className="h-6 w-6 rounded-[5px] inline-flex items-center justify-center hover:bg-[var(--bg-console)] cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -3870,11 +3894,11 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </div>
             )}
 
-            {/* Quick Text-Translate Drawer (works in simpleMode, dual, classroom, and face-to-face!) */}
+            {/* Quick Text-Translate Drawer */}
             {textOpen && !uliOpen && (
               <form
                 onSubmit={handleTranslateText}
-                className="mx-auto max-w-2xl rounded-2xl border border-[var(--nh-border-strong,#D5D1C5)] bg-[var(--nh-surface,#FAF9F5)]/96 backdrop-blur-md shadow-lg p-1.5 flex items-center gap-2"
+                className="mx-auto max-w-2xl rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/96 backdrop-blur-xl shadow-[0_18px_46px_rgba(0,0,0,0.42)] p-1.5 flex items-center gap-2"
               >
                 <input
                   type="text"
@@ -3882,12 +3906,12 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   onChange={(e) => setTextDraft(e.target.value)}
                   placeholder={copy.quickTextPlaceholder}
                   autoFocus
-                  className="flex-1 min-w-0 bg-transparent px-3.5 py-2 text-sm text-[var(--nh-ink,#141413)] placeholder:text-[var(--nh-ink-subtle,#8A867C)] outline-none"
+                  className="flex-1 min-w-0 bg-transparent px-3.5 py-2 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] outline-none"
                 />
                 <button
                   type="submit"
                   disabled={textBusy || !textDraft.trim()}
-                  className="min-h-[36px] px-4 rounded-xl bg-[var(--nh-signal,#C04A38)] hover:opacity-92 text-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer transition-opacity"
+                  className="min-h-[36px] px-4 rounded-[8px] bg-[var(--accent-brass)] hover:opacity-92 text-[var(--i2-on-brand)] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 shrink-0 cursor-pointer transition-opacity"
                 >
                   {textBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
                   <span>{copy.quickTranslateBtn}</span>
@@ -3895,9 +3919,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
               </form>
             )}
 
-            {/* Sleek Compact Floating Studio Control Bar */}
-            <footer className="relative mx-auto w-fit max-w-full rounded-2xl sm:rounded-full border border-[var(--nh-border,#DDD9CE)] bg-[var(--nh-surface,#FAF9F5)]/95 backdrop-blur-xl shadow-[0_10px_34px_rgba(0,0,0,0.08)] dark:shadow-[0_10px_36px_rgba(0,0,0,0.36)] px-2 sm:px-3 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-center gap-1 sm:gap-1.5">
-              {/* Primary Mic Start/Stop + Pause Control */}
+            {/* Sculpted Noir Obsidian Precision Console */}
+            <footer className="one-quantum-beam one-quantum-console relative mx-auto w-fit max-w-full rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/95 backdrop-blur-xl px-3 py-2 shadow-[0_20px_54px_rgba(0,0,0,0.42)] flex flex-wrap sm:flex-nowrap items-center justify-center gap-2">
+              {/* 1. Primary Tactile Imperial Vermilion Record Trigger + Pause */}
               <div className="flex items-center gap-1.5 shrink-0">
                 {isRecording && (
                   <button
@@ -3905,7 +3929,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     onClick={handleTogglePause}
                     title={isPaused ? copy.resume : copy.pause}
                     aria-label={isPaused ? copy.resume : copy.pause}
-                    className="h-9 w-9 rounded-full border border-[var(--nh-border-strong,#D5D1C5)] bg-[var(--nh-surface-muted,#EFECE5)] text-[var(--nh-ink,#141413)] hover:border-[var(--nh-signal-border)] inline-flex items-center justify-center transition-colors cursor-pointer"
+                    className="h-9 w-9 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--accent-brass)] inline-flex items-center justify-center transition-colors cursor-pointer"
                   >
                     {isPaused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
                   </button>
@@ -3915,7 +3939,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   {isRecording && !isPaused && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-0 rounded-full bg-[var(--accent-vermilion,#C04A38)]/22 transition-transform duration-150 pointer-events-none"
+                      className="absolute inset-0 rounded-[8px] bg-[var(--accent-vermilion)]/22 transition-transform duration-150 pointer-events-none"
                       style={{ transform: `scale(${micScale})` }}
                     />
                   )}
@@ -3924,10 +3948,10 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     onClick={() => void handleStartSession()}
                     title={`${isRecording ? copy.stop : copy.startInterpret} (Space)`}
                     aria-label={isRecording ? copy.stop : copy.startInterpret}
-                    className={`relative h-9 px-4 sm:px-5 rounded-full text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer shadow-sm ${
+                    className={`relative h-9 px-4 rounded-[8px] text-[12.5px] font-medium tracking-[0.02em] inline-flex items-center gap-1.5 transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                       isRecording
-                        ? 'bg-[#141413] text-[#FAF9F5]'
-                        : 'bg-[var(--accent-vermilion,#C04A38)] hover:opacity-92 text-white'
+                        ? 'bg-[var(--bg-console)] border border-[var(--accent-vermilion)]/60 text-[var(--accent-vermilion)]'
+                        : 'bg-[var(--accent-vermilion)] hover:opacity-92 text-[#F8F3EC]'
                     }`}
                   >
                     {engineStatus === 'connecting' ? (
@@ -3939,7 +3963,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     ) : (
                       <Mic className="w-3.5 h-3.5" />
                     )}
-                    <span className={isRecording ? 'font-mono tabular-nums' : undefined}>
+                    <span className={isRecording ? 'atelier-mono text-[11.5px] tabular-nums' : undefined}>
                       {engineStatus === 'connecting'
                         ? copy.connecting
                         : isRecording
@@ -3952,132 +3976,124 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                 </div>
               </div>
 
-              {/* Audio Source Switcher: Mic vs System/Tab Audio */}
-              <div className="inline-flex items-center p-0.5 rounded-full border border-[var(--nh-border,#DDD9CE)] bg-[var(--nh-surface-muted,#EFECE5)] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => void handleSwitchAudioSource('mic')}
-                  title={copy.micSource}
-                  className={`h-7 px-2 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                    audioSource === 'mic'
-                      ? 'bg-[var(--nh-surface,#FAF9F5)] text-[var(--nh-ink,#141413)] shadow-xs'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:text-[var(--nh-ink,#141413)]'
-                  }`}
-                >
-                  <Mic className="w-3 h-3" />
-                  <span className="hidden lg:inline">{copy.micSource}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSwitchAudioSource('system')}
-                  title={copy.systemAudioSource}
-                  className={`h-7 px-2 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                    audioSource === 'system'
-                      ? 'bg-[var(--nh-surface,#FAF9F5)] text-[var(--accent-vermilion,#C04A38)] shadow-xs'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:text-[var(--nh-ink,#141413)]'
-                  }`}
-                >
-                  <Monitor className="w-3 h-3" />
-                  <span className="hidden lg:inline">{copy.systemAudioSource}</span>
-                </button>
-              </div>
+              {/* 2. Compact Single-Button Audio Source Toggle (Mic / System Audio) */}
+              <button
+                type="button"
+                onClick={() => void handleSwitchAudioSource(audioSource === 'mic' ? 'system' : 'mic')}
+                title={
+                  audioSource === 'mic'
+                    ? `${copy.micSource} · 点击切换至${copy.systemAudioSource}`
+                    : `${copy.systemAudioSource} · 点击切换至${copy.micSource}`
+                }
+                aria-label={audioSource === 'mic' ? copy.micSource : copy.systemAudioSource}
+                className={`h-8 px-2.5 rounded-[7px] border text-[11.5px] font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                  audioSource === 'system'
+                    ? 'border-[var(--accent-brass)]/45 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                    : 'border-[var(--hairline-strong)] bg-[var(--bg-console)] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/35'
+                }`}
+              >
+                {audioSource === 'system' ? <Monitor className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                <span>{audioSource === 'system' ? copy.systemAudioSource : copy.micSource}</span>
+              </button>
 
-              <span aria-hidden="true" className="hidden sm:inline-block h-4 w-px bg-[var(--nh-border,#DDD9CE)]" />
+              <span aria-hidden="true" className="hidden sm:inline-block h-4 w-px bg-[var(--hairline-strong)]" />
 
-              {/* View Mode Pills: 精简字幕 / 双轨课堂 / 面对面 180° / 全屏沉浸 */}
-              <div className="inline-flex items-center p-0.5 rounded-full border border-[var(--nh-border,#DDD9CE)] bg-[var(--nh-surface-muted,#EFECE5)] shrink-0">
+              {/* 3. Clean 4-Item Hairline Segmented Mode Switcher (字幕 / 双轨 / 180° / 沉浸) */}
+              <div className="inline-flex items-center p-0.5 rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-console)] shrink-0">
                 <button
                   type="button"
+                  title={copy.modeSimple}
                   onClick={() => {
                     setUliOpen(false);
                     setFaceToFaceMode(false);
                     setCoreMode('realtime');
                     setSimpleMode(true);
                   }}
-                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     !uliOpen && simpleMode && !faceToFaceMode
-                      ? 'bg-[#141413] text-[#FAF9F5]'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-semibold'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {copy.modeSimple}
+                  {lang === 'en' ? 'Subs' : lang === 'ar' ? 'ترجمة' : '字幕'}
                 </button>
                 <button
                   type="button"
+                  title={copy.modeDual}
                   onClick={() => {
                     setUliOpen(false);
                     setFaceToFaceMode(false);
                     setSimpleMode(false);
                   }}
-                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     !uliOpen && !simpleMode && !faceToFaceMode
-                      ? 'bg-[#141413] text-[#FAF9F5]'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-semibold'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  {copy.modeDual}
+                  {lang === 'en' ? 'Dual' : lang === 'ar' ? 'مزدوج' : '双轨'}
                 </button>
                 <button
                   type="button"
+                  title={copy.modeFaceToFace}
                   onClick={() => {
                     setUliOpen(false);
                     setSimpleMode(false);
                     setFaceToFaceMode(true);
                     setBidirectionalEnabled(true);
                   }}
-                  className={`h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
+                  className={`h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                     !uliOpen && faceToFaceMode
-                      ? 'bg-[#141413] text-[#FAF9F5]'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-semibold'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
-                  <SplitSquareVertical className="w-3 h-3 hidden sm:inline" />
-                  <span>{copy.modeFaceToFace}</span>
+                  <span>180°</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setImmersiveOpen(true)}
                   title={`${copy.modeImmersive} (F)`}
-                  className="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1 text-[var(--nh-ink-muted,#6B6860)] hover:text-[var(--nh-ink,#141413)] transition-colors cursor-pointer whitespace-nowrap"
+                  className="h-7 px-2.5 rounded-[6px] text-[11.5px] font-medium inline-flex items-center gap-1 text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
                 >
-                  <Maximize2 className="w-3 h-3 hidden sm:inline" />
-                  <span>{copy.modeImmersive}</span>
+                  <span>{lang === 'en' ? 'Full' : lang === 'ar' ? 'كامل' : '沉浸'}</span>
                 </button>
               </div>
 
-              <span aria-hidden="true" className="hidden sm:inline-block h-4 w-px bg-[var(--nh-border,#DDD9CE)]" />
+              <span aria-hidden="true" className="hidden sm:inline-block h-4 w-px bg-[var(--hairline-strong)]" />
 
-              {/* Right Utility Buttons: Quick Text, Glossary, Cognitive Drawer, Export, PiP, More */}
+              {/* 4. Compact Right Icon Group (Quick Text K, Glossary, Notes Drawer, PiP, Export) */}
               <div className="flex items-center gap-0.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => setTextOpen((v) => !v)}
                   aria-label={copy.quickText}
                   title={`${copy.quickText} (K)`}
-                  className={`h-8 w-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`h-8 w-8 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer ${
                     textOpen
-                      ? 'bg-[var(--accent-vermilion,#C04A38)]/12 text-[var(--accent-vermilion,#C04A38)]'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:bg-[var(--nh-surface-muted,#EFECE5)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-[var(--bg-console)]'
                   }`}
                 >
-                  <Keyboard className="w-4 h-4" />
+                  <Keyboard className="w-4 h-4 stroke-[1.6]" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setGlossaryOpen(true)}
                   aria-label={copy.glossary}
-                  title={copy.glossaryTitle}
-                  className={`relative h-8 px-2 rounded-full inline-flex items-center gap-1 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                  title={`${copy.glossaryTitle}${glossary.length > 0 ? ` (${glossary.length})` : ''}`}
+                  className={`relative h-8 w-8 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer ${
                     glossaryOpen || activeGlossaryHits.length > 0
-                      ? 'bg-emerald-500/12 text-emerald-700'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:bg-[var(--nh-surface-muted,#EFECE5)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-[var(--bg-console)]'
                   }`}
                 >
-                  <BookMarked className="w-3.5 h-3.5" />
-                  <span className="hidden xl:inline">{copy.glossary}</span>
+                  <BookMarked className="w-4 h-4 stroke-[1.6]" />
                   {glossary.length > 0 && (
-                    <span className="text-[10px] font-mono tabular-nums opacity-80">{glossary.length}</span>
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--accent-brass)] text-[9px] font-mono text-[var(--i2-on-brand)] flex items-center justify-center tabular-nums">
+                      {glossary.length}
+                    </span>
                   )}
                 </button>
 
@@ -4086,15 +4102,15 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   onClick={() => setCognitiveOpen((v) => !v)}
                   aria-label={copy.cognitiveNotes}
                   title={copy.cognitiveNotes}
-                  className={`relative h-8 w-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`relative h-8 w-8 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer ${
                     cognitiveOpen
-                      ? 'bg-[var(--nh-signal-soft)] text-[var(--nh-signal)]'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:bg-[var(--nh-surface-muted,#EFECE5)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-[var(--bg-console)]'
                   }`}
                 >
-                  {cognitiveOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+                  {cognitiveOpen ? <PanelRightClose className="w-4 h-4 stroke-[1.6]" /> : <PanelRightOpen className="w-4 h-4 stroke-[1.6]" />}
                   {drawerBadgeCount > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--accent-vermilion,#C04A38)] text-[9px] font-mono text-white flex items-center justify-center">
+                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-[var(--accent-vermilion)] text-[9px] font-mono text-[#F8F3EC] flex items-center justify-center">
                       {drawerBadgeCount}
                     </span>
                   )}
@@ -4106,13 +4122,13 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   onClick={() => void handleTogglePip()}
                   aria-label={copy.pipButton}
                   title={copy.pipButton}
-                  className={`h-8 w-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer ${
+                  className={`h-8 w-8 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer ${
                     pipActive
-                      ? 'bg-[var(--accent-vermilion,#C04A38)] text-white'
-                      : 'text-[var(--nh-ink-muted,#6B6860)] hover:bg-[var(--nh-surface-muted,#EFECE5)] hover:text-[var(--nh-ink,#141413)]'
+                      ? 'bg-[var(--accent-vermilion)] text-[#F8F3EC]'
+                      : 'text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-[var(--bg-console)]'
                   }`}
                 >
-                  <PictureInPicture2 className="w-4 h-4" />
+                  <PictureInPicture2 className="w-4 h-4 stroke-[1.6]" />
                 </button>
 
                 {/* Quick Export Popover (.srt / .md / .txt / PDF) */}
@@ -4123,19 +4139,19 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     disabled={stitchedParagraphs.length === 0}
                     aria-label={copy.exportLabel}
                     title={copy.exportLabel}
-                    className={`h-8 w-8 rounded-full inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 ${
+                    className={`h-8 w-8 rounded-[7px] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-35 ${
                       exportMenuOpen
-                        ? 'bg-[#141413] text-[#FAF9F5]'
-                        : 'text-[var(--nh-ink-muted,#6B6860)] hover:bg-[var(--nh-surface-muted,#EFECE5)] hover:text-[var(--nh-ink,#141413)]'
+                        ? 'bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                        : 'text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-[var(--bg-console)]'
                     }`}
                   >
-                    <Download className="w-4 h-4" />
+                    <Download className="w-4 h-4 stroke-[1.6]" />
                   </button>
 
                   {exportMenuOpen && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className="absolute bottom-11 right-0 w-48 rounded-2xl border border-[var(--nh-border,#DDD9CE)] bg-[var(--nh-surface,#FAF9F5)]/98 backdrop-blur-xl shadow-xl p-1.5 z-40 text-[12.5px]"
+                      className="absolute bottom-11 right-0 w-48 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/98 backdrop-blur-xl shadow-[0_18px_46px_rgba(0,0,0,0.45)] p-1.5 z-40 text-[12.5px]"
                     >
                       <button
                         type="button"
@@ -4143,9 +4159,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                           handleExportSrt();
                           setExportMenuOpen(false);
                         }}
-                        className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--nh-surface-muted,#EFECE5)] flex items-center gap-2 text-[var(--nh-ink,#141413)] cursor-pointer"
+                        className="w-full px-3 py-2 rounded-[7px] text-left hover:bg-[var(--bg-console)] flex items-center gap-2 text-[var(--ink-primary)] cursor-pointer transition-colors"
                       >
-                        <Subtitles className="w-3.5 h-3.5 text-[var(--accent-vermilion,#C04A38)]" />
+                        <Subtitles className="w-3.5 h-3.5 text-[var(--accent-brass)]" />
                         <span>{copy.exportSrt}</span>
                       </button>
                       <button
@@ -4158,9 +4174,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                           }
                           setExportMenuOpen(false);
                         }}
-                        className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--nh-surface-muted,#EFECE5)] flex items-center gap-2 text-[var(--nh-ink,#141413)] cursor-pointer"
+                        className="w-full px-3 py-2 rounded-[7px] text-left hover:bg-[var(--bg-console)] flex items-center gap-2 text-[var(--ink-primary)] cursor-pointer transition-colors"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-3.5 h-3.5 text-[var(--ink-stone)]" />
                         <span>{copy.exportMd}</span>
                       </button>
                       <button
@@ -4173,9 +4189,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                           }
                           setExportMenuOpen(false);
                         }}
-                        className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--nh-surface-muted,#EFECE5)] flex items-center gap-2 text-[var(--nh-ink,#141413)] cursor-pointer"
+                        className="w-full px-3 py-2 rounded-[7px] text-left hover:bg-[var(--bg-console)] flex items-center gap-2 text-[var(--ink-primary)] cursor-pointer transition-colors"
                       >
-                        <Download className="w-3.5 h-3.5" />
+                        <Download className="w-3.5 h-3.5 text-[var(--ink-stone)]" />
                         <span>{copy.exportTxt}</span>
                       </button>
                       <button
@@ -4184,24 +4200,14 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                           setExportMenuOpen(false);
                           setDossierOpen(true);
                         }}
-                        className="w-full px-3 py-2 rounded-xl text-left hover:bg-[var(--nh-surface-muted,#EFECE5)] flex items-center gap-2 text-[var(--nh-ink,#141413)] cursor-pointer"
+                        className="w-full px-3 py-2 rounded-[7px] text-left hover:bg-[var(--bg-console)] flex items-center gap-2 text-[var(--ink-primary)] cursor-pointer transition-colors"
                       >
-                        <FileText className="w-3.5 h-3.5" />
+                        <FileText className="w-3.5 h-3.5 text-[var(--ink-stone)]" />
                         <span>{copy.exportPdf}</span>
                       </button>
                     </div>
                   )}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setMoreMenuOpen(true)}
-                  aria-label={copy.moreSettings}
-                  title={copy.moreSettings}
-                  className="h-8 w-8 rounded-full inline-flex items-center justify-center text-[var(--nh-ink-muted,#6B6860)] hover:bg-[var(--nh-surface-muted,#EFECE5)] hover:text-[var(--nh-ink,#141413)] transition-colors cursor-pointer"
-                >
-                  <MoreHorizontal className="w-4 h-4" />
-                </button>
               </div>
             </footer>
           </div>
@@ -4268,8 +4274,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     onClick={() => setShowSource((v) => !v)}
                     className={`flex-1 rounded-lg border px-3 py-2 text-[12px] font-medium cursor-pointer transition-colors ${
                       showSource
-                        ? 'border-[var(--ink-primary)] bg-[#141413]/[0.05] text-[var(--ink-primary)]'
-                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)]'
+                        ? 'border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                        : 'border-[var(--hairline-strong)] text-[var(--ink-stone)]'
                     }`}
                   >
                     {showSource ? '显示原文：开' : '显示原文：关'}
@@ -4417,8 +4423,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     onClick={() => setBidirectionalEnabled((v) => !v)}
                     className={`min-h-[30px] px-3 rounded-full text-xs font-medium cursor-pointer transition-colors ${
                       bidirectionalEnabled
-                        ? 'bg-[var(--nh-signal)] text-white'
-                        : 'border border-[var(--nh-border)] text-[var(--nh-ink-muted)]'
+                        ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                        : 'border border-[var(--hairline-strong)] text-[var(--ink-stone)]'
                     }`}
                   >
                     {bidirectionalEnabled ? '已开启' : '已关闭'}
@@ -4464,8 +4470,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     }}
                     className={`flex min-h-[42px] items-center justify-center gap-2 rounded-xl border text-[13px] font-medium cursor-pointer transition-colors ${
                       earbudMode
-                        ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
-                        : 'border-[var(--nh-border)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                        ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                        : 'border-[var(--hairline-strong)] text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
                     <Headphones className="h-4 w-4" />
@@ -4501,8 +4507,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                         onClick={() => setPlaybackRate(rate)}
                         className={`px-2 py-0.5 rounded-md text-[11px] font-mono cursor-pointer transition-colors ${
                           Math.abs(playbackRate - rate) < 0.02
-                            ? 'bg-[var(--nh-signal)] text-white'
-                            : 'bg-[var(--nh-surface-muted)] text-[var(--nh-ink-muted)] hover:text-[var(--nh-ink)]'
+                            ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                            : 'bg-[var(--bg-console)] text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                         }`}
                       >
                         {rate.toFixed(2)}x
@@ -4551,9 +4557,9 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <span className="inline-flex items-center gap-1.5 font-medium text-[var(--nh-ink)]">
                       {connectionTier === 'offline_local' ? (
-                        <WifiOff className="h-3.5 w-3.5 text-[var(--nh-signal)]" />
+                        <WifiOff className="h-3.5 w-3.5 text-[var(--accent-vermilion)]" />
                       ) : (
-                        <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+                        <Wifi className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                       )}
                       {connectionTier === 'online_flagship'
                         ? '旗舰实时通道 · 正常'
@@ -4586,8 +4592,8 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
                     }}
                     className={`w-full min-h-[34px] rounded-lg border text-xs font-medium cursor-pointer transition-colors ${
                       forceOffline
-                        ? 'border-[var(--nh-signal)] bg-[var(--nh-signal)] text-white'
-                        : 'border-[var(--nh-border)] bg-[var(--nh-surface)] text-[var(--nh-ink)] hover:border-[var(--nh-signal-border)]'
+                        ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                        : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/50'
                     }`}
                   >
                     {forceOffline ? '退出离线模式（恢复云端同步）' : '切换为纯离线本地模式'}

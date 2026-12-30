@@ -207,9 +207,9 @@ function layoutShelf(
 }
 
 // The focus outline is drawn on the book's faces, so it follows the 3D book
-// rather than the flat hit button that holds focus. ONE: cinnabar seal ring.
+// rather than the flat hit button that holds focus. ONE: antique brass ring.
 const FOCUS_RING =
-  "group-has-[button:focus-visible]:outline-2 group-has-[button:focus-visible]:outline-offset-2 group-has-[button:focus-visible]:outline-[var(--i2-seal)]";
+  "group-has-[button:focus-visible]:outline-2 group-has-[button:focus-visible]:outline-offset-2 group-has-[button:focus-visible]:outline-[var(--accent-brass)]";
 
 function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value));
@@ -765,9 +765,9 @@ function Spine({
       transition={FADE}
     >
       {/* Rounded cloth: a dark rim on each edge and a soft highlight. */}
-      <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.28),rgba(255,255,255,0.14)_28%,rgba(255,255,255,0)_55%,rgba(0,0,0,0.22))]" />
-      <span className="pointer-events-none absolute inset-x-0 top-2 h-px bg-current opacity-30" />
-      <span className="pointer-events-none absolute inset-x-0 bottom-2 h-px bg-current opacity-30" />
+      <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.32),rgba(255,248,232,0.12)_28%,rgba(255,255,255,0)_55%,rgba(0,0,0,0.26))]" />
+      <span className="pointer-events-none absolute inset-x-0 top-2.5 h-px bg-[#C9A46B]/50" />
+      <span className="pointer-events-none absolute inset-x-0 bottom-2.5 h-px bg-[#C9A46B]/50" />
       {book.author ? (
         <span className="relative max-h-[30%] min-h-0 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] uppercase tracking-[0.14em] opacity-75 [writing-mode:vertical-rl]">
           {book.author}
@@ -805,6 +805,25 @@ function Cover({
   // its back face. With reduced motion the book never turns: the cover lies
   // flat and fades in over the spine instead.
   const flat = reduce;
+  const trimmedSrc = book.coverImage?.trim() || "";
+  const [imgError, setImgError] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    setImgError(false);
+    setImgLoaded(false);
+    const el = imgRef.current;
+    if (el && el.complete && trimmedSrc) {
+      if (el.naturalWidth >= 60 && el.naturalHeight >= 80) {
+        setImgLoaded(true);
+      } else if (el.naturalWidth > 0 || el.naturalHeight > 0) {
+        setImgError(true);
+      }
+    }
+  }, [trimmedSrc]);
+
+  const shouldTryImage = Boolean(trimmedSrc && !imgError);
 
   return (
     <motion.span
@@ -817,6 +836,8 @@ function Cover({
         height,
         backgroundColor: book.color,
         color: text,
+        backgroundImage:
+          "radial-gradient(ellipse 90% 70% at 65% 15%, rgba(201,164,107,0.09) 0%, rgba(0,0,0,0) 70%), linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(0,0,0,0.2) 100%)",
         transformOrigin: "0 50%",
         transform: flat ? "none" : `translateX(${thickness}px) rotateY(90deg)`,
       }}
@@ -824,22 +845,44 @@ function Cover({
       animate={{ opacity: flat && !open ? 0 : 1 }}
       transition={FADE}
     >
-      {book.coverImage ? (
+      {/* Always-rendered bespoke cloth/leather typographic base layer */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-[8px] rounded-[2px] border border-[#C9A46B]/25"
+      />
+      <span className="relative border-t border-[#C9A46B]/50 pt-2 line-clamp-4 font-serif text-lg leading-snug">
+        {book.title}
+      </span>
+      {book.author ? (
+        <span className="relative border-t border-[#C9A46B]/30 pt-2 text-[10.5px] uppercase tracking-[0.14em] text-[#C9A46B]">
+          {book.author}
+        </span>
+      ) : null}
+
+      {/* Real cover overlay only once verified >= 60×80 */}
+      {shouldTryImage && (
         <img
-          src={book.coverImage}
+          ref={imgRef}
+          src={trimmedSrc}
           alt=""
           draggable={false}
-          className="absolute inset-0 h-full w-full object-cover"
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth >= 60 && img.naturalHeight >= 80) {
+              setImgLoaded(true);
+            } else {
+              setImgError(true);
+            }
+          }}
+          onError={() => {
+            setImgError(true);
+            setImgLoaded(false);
+          }}
+          className={cn(
+            "absolute inset-0 h-full w-full object-cover transition-opacity duration-200",
+            imgLoaded ? "opacity-100" : "opacity-0",
+          )}
         />
-      ) : (
-        <>
-          <span className="relative line-clamp-4 text-xl leading-tight">{book.title}</span>
-          {book.author ? (
-            <span className="relative text-[11px] uppercase tracking-[0.14em] opacity-75">
-              {book.author}
-            </span>
-          ) : null}
-        </>
       )}
       {/* Hinge: the board folds into the spine a few px in from the edge. */}
       <span className="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.35),rgba(255,255,255,0.1)_3%,rgba(0,0,0,0.12)_5%,rgba(0,0,0,0)_9%)]" />

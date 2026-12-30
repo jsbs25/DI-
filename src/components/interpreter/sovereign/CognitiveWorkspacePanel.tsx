@@ -499,27 +499,27 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
                 {/* Source & USIR Polarity Summary */}
                 <section className="rounded-xl border border-[var(--nh-border)] bg-[var(--nh-surface-muted)]/60 p-3.5 space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-semibold text-[var(--nh-ink)]">USIR 跨语言语义快照</span>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                    <span className="font-semibold text-[var(--ink-primary)]">USIR 跨语言语义快照</span>
+                    <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-medium bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border border-[var(--accent-brass)]/28">
                       {inspectedUliAnalysis.usir.detectedDialect} · {Math.round(inspectedUliAnalysis.usir.dialectConfidence * 100)}%
                     </span>
                   </div>
                   <p
                     dir={hasArabicScript(inspectedSourceText || inspectedUliAnalysis.usir.sourceText) ? 'rtl' : 'ltr'}
-                    className="text-sm text-[var(--nh-ink)] leading-relaxed font-[Amiri,Noto_Naskh_Arabic,serif]"
+                    className="text-sm text-[var(--ink-primary)] leading-relaxed atelier-arabic"
                   >
                     {inspectedSourceText || inspectedUliAnalysis.usir.sourceText}
                   </p>
                   {inspectedUliAnalysis.msaContrastive.changed && (
-                    <div className="pt-2 border-t border-[var(--nh-border)] space-y-0.5">
-                      <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">标准阿语对照 (MSA)</div>
-                      <p dir="rtl" className="text-sm text-[var(--nh-ink)] font-[Amiri,Noto_Naskh_Arabic,serif] text-right">
+                    <div className="pt-2 border-t border-[var(--hairline)] space-y-0.5">
+                      <div className="text-[10px] font-semibold text-[var(--accent-brass)]">标准阿语对照 (MSA)</div>
+                      <p dir="rtl" className="text-sm text-[var(--ink-primary)] atelier-arabic text-right">
                         {inspectedUliAnalysis.msaContrastive.msaNormalizedText}
                       </p>
                     </div>
                   )}
                   <div className="flex flex-wrap gap-1.5 pt-1">
-                    <span className="px-2 py-0.5 rounded text-[10px] bg-[var(--nh-surface)] border border-[var(--nh-border)] text-[var(--nh-ink-muted)]">
+                    <span className="px-2 py-0.5 rounded-[5px] text-[10px] bg-[var(--bg-elevated)] border border-[var(--hairline-strong)] text-[var(--ink-stone)]">
                       {inspectedUliAnalysis.usir.negation.isDoubleNegation
                         ? '双重否定 → 肯定极性'
                         : inspectedUliAnalysis.usir.negation.effectivePolarity === 'negative'
@@ -527,7 +527,7 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
                           : '肯定极性'}
                     </span>
                     {inspectedUliAnalysis.usir.conditional.isConditional && (
-                      <span className="px-2 py-0.5 rounded text-[10px] bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                      <span className="px-2 py-0.5 rounded-[5px] text-[10px] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] border border-[var(--accent-brass)]/28">
                         条件从句
                       </span>
                     )}
@@ -536,18 +536,18 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
 
                 {/* Uncertainty / Homograph Alerts */}
                 {inspectedUliAnalysis.usir.uncertaintyMarkers.length > 0 && (
-                  <section className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-3 space-y-1.5">
-                    <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 inline-flex items-center gap-1">
+                  <section className="rounded-[10px] border border-[var(--accent-vermilion)]/35 bg-[var(--accent-vermilion-soft)] p-3 space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--accent-vermilion)] inline-flex items-center gap-1">
                       <AlertTriangle className="w-3.5 h-3.5" />
                       不确定性与多义词提醒
                     </div>
                     {inspectedUliAnalysis.usir.uncertaintyMarkers.map((u, idx) => (
-                      <div key={idx} className="text-[11px] text-[var(--nh-ink-muted)] space-y-1">
-                        <div className="font-medium text-[var(--nh-ink)]">「{u.span}」</div>
+                      <div key={idx} className="text-[11px] text-[var(--ink-stone)] space-y-1">
+                        <div className="font-medium text-[var(--ink-primary)]">「{u.span}」</div>
                         {u.candidates && u.candidates.length > 0 && (
                           <div className="flex flex-wrap gap-1">
                             {u.candidates.map((c) => (
-                              <span key={c} className="px-1.5 py-0.5 rounded bg-[var(--nh-surface)] border border-amber-500/25 text-[10px]">
+                              <span key={c} className="px-1.5 py-0.5 rounded-[4px] bg-[var(--bg-elevated)] border border-[var(--accent-vermilion)]/25 text-[10px] text-[var(--ink-primary)]">
                                 {c}
                               </span>
                             ))}
@@ -782,7 +782,7 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
                   />
                   <button
                     type="submit"
-                    className="px-2.5 py-1.5 rounded-lg bg-[var(--nh-signal)] text-white text-xs font-medium cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 rounded-[7px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] text-xs font-semibold cursor-pointer shrink-0"
                   >
                     保存
                   </button>
@@ -828,7 +828,7 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
                   <button
                     type="submit"
                     disabled={asking || !questionDraft.trim() || paragraphs.length === 0}
-                    className="h-8 px-3 rounded-lg bg-[var(--nh-signal)] text-white text-xs font-medium inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
+                    className="h-8 px-3 rounded-[7px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
                   >
                     {asking ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3 h-3" />}
                   </button>
@@ -971,7 +971,7 @@ export const CognitiveWorkspacePanel: React.FC<CognitiveWorkspacePanelProps> = (
           type="button"
           onClick={onOpenPdfStudio}
           disabled={paragraphs.length === 0}
-          className="px-3 py-1.5 rounded-lg bg-[var(--nh-signal)] hover:bg-[var(--nh-signal-strong)] text-white text-xs font-medium inline-flex items-center gap-1.5 disabled:opacity-40 transition-colors cursor-pointer shrink-0"
+          className="px-3 py-1.5 rounded-[7px] bg-[var(--accent-brass)] hover:opacity-90 text-[var(--i2-on-brand)] text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 transition-opacity cursor-pointer shrink-0"
         >
           <Maximize2 className="w-3 h-3" />
           <span>出版级 PDF</span>

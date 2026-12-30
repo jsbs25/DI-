@@ -40,6 +40,8 @@ interface MinimalCenteredSubtitleStageProps {
   onSaveWord?: (payload: WordInspectSavePayload) => void;
   onSpeakWord?: (word: string, language: string) => void;
   onOpenQuickText?: () => void;
+  onStartRecording?: () => void;
+  onSelectQuickMode?: (mode: 'simple' | 'dual' | 'face') => void;
 }
 
 /**
@@ -80,6 +82,8 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
   onSaveWord,
   onSpeakWord,
   onOpenQuickText,
+  onStartRecording,
+  onSelectQuickMode,
 }) => {
   const copy = getInterpreterCopy(lang);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -179,22 +183,141 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
       }}
     >
       {paragraphs.length === 0 ? (
-        <div className="flex h-full min-h-[260px] flex-col items-center justify-center px-6 pb-24 text-center select-text">
-          <h1 className="atelier-serif-zh text-[26px] sm:text-[32px] font-normal tracking-[0.03em] leading-[1.35] text-[var(--ink-primary)]">
+        <div className="flex h-full min-h-[300px] flex-col items-center justify-center px-4 sm:px-6 pb-20 text-center select-text">
+          {/* Leica × UN Conference Concentric Hairline Acoustic Emblem */}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onStartRecording?.();
+            }}
+            aria-label={isRecording ? copy.listening : copy.startInterpret}
+            className="group relative mb-7 flex h-16 w-16 items-center justify-center rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/60 transition-colors duration-200 hover:border-[var(--accent-brass)]/55 cursor-pointer"
+          >
+            {/* Inner concentric acoustic ring */}
+            <span
+              aria-hidden="true"
+              className="absolute h-10 w-10 rounded-full border border-[var(--hairline)] transition-transform duration-200"
+              style={
+                isRecording
+                  ? { transform: `scale(${1 + Math.min(0.24, audioLevel * 1.15)})` }
+                  : undefined
+              }
+            />
+            {/* Cardinal optical registration hairlines */}
+            <span aria-hidden="true" className="absolute -top-px h-2 w-px bg-[var(--accent-brass)]/45" />
+            <span aria-hidden="true" className="absolute -bottom-px h-2 w-px bg-[var(--accent-brass)]/45" />
+            <span aria-hidden="true" className="absolute -left-px h-px w-2 bg-[var(--accent-brass)]/45" />
+            <span aria-hidden="true" className="absolute -right-px h-px w-2 bg-[var(--accent-brass)]/45" />
+            {/* Quiet brass center dot (vermilion breathing when recording) */}
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full transition-colors duration-200 ${
+                isRecording
+                  ? 'bg-[var(--accent-vermilion)] animate-pulse'
+                  : 'bg-[var(--accent-brass)] group-hover:scale-110'
+              }`}
+            />
+          </button>
+
+          {/* Dignified Serif Masthead */}
+          <h1 className="atelier-serif-zh text-[28px] sm:text-[34px] font-normal tracking-[0.06em] leading-[1.3] text-[var(--ink-primary)]">
             {isRecording ? copy.listening : copy.title}
           </h1>
-          <p className="mt-2.5 max-w-md text-[13.5px] leading-relaxed text-[var(--ink-stone)]">
-            {isRecording
-              ? `${sourceLangLabel} ${bidirectionalEnabled ? '↔' : '→'} ${targetLangLabel} · ${copy.listeningSub}`
-              : `${sourceLangLabel} ${bidirectionalEnabled ? '↔' : '→'} ${targetLangLabel} · ${copy.subtitleIdle}`}
+
+          {/* Active Language Pair & Concise 1-Line Subtitle */}
+          <div className="mt-2.5 atelier-mono text-[11px] tracking-[0.12em] text-[var(--accent-brass)]">
+            {sourceLangLabel} {bidirectionalEnabled ? '⇄' : '→'} {targetLangLabel}
+          </div>
+          <p className="mt-2 max-w-md text-[13.5px] leading-relaxed text-[var(--ink-stone)]">
+            {isRecording ? copy.listeningSub : copy.subtitleIdle}
           </p>
+
+          {/* 3-Column Hairline Quick-Start Index */}
+          <div className="mt-8 w-full max-w-[540px] grid grid-cols-3 divide-x divide-[var(--hairline)] border-y border-[var(--hairline)]">
+            {(
+              [
+                {
+                  num: '01',
+                  mode: 'simple' as const,
+                  label: lang === 'en' ? 'Simultaneous' : lang === 'ar' ? 'ترجمة فورية' : '同声传译',
+                },
+                {
+                  num: '02',
+                  mode: 'dual' as const,
+                  label: lang === 'en' ? 'Dual-Track Notes' : lang === 'ar' ? 'ملاحظات مزدوجة' : '课堂双轨笔记',
+                },
+                {
+                  num: '03',
+                  mode: 'face' as const,
+                  label: lang === 'en' ? 'Face-to-Face 180°' : lang === 'ar' ? 'وجهاً لوجه 180°' : '面对面 180°',
+                },
+              ]
+            ).map((item) => (
+              <button
+                key={item.num}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (onSelectQuickMode) {
+                    onSelectQuickMode(item.mode);
+                  } else if (item.mode === 'simple') {
+                    onStartRecording?.();
+                  }
+                }}
+                className="one-quantum-card group flex flex-col items-center justify-center px-2.5 py-3.5 text-center transition-all hover:bg-[var(--bg-elevated)]/75 cursor-pointer"
+              >
+                <span className="atelier-mono text-[10.5px] tracking-[0.14em] text-[var(--accent-brass)]">
+                  {item.num}
+                </span>
+                <span className="mt-1 text-[12px] sm:text-[12.5px] font-normal text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                  {item.label}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* Subtle Keyboard Shortcut Strip */}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 atelier-mono text-[10.5px] text-[var(--ink-archive)]">
+            {lang === 'en' ? (
+              <>
+                <span>Space Start</span>
+                <span aria-hidden="true">·</span>
+                <span>S Swap</span>
+                <span aria-hidden="true">·</span>
+                <span>K Quick Text</span>
+                <span aria-hidden="true">·</span>
+                <span>F Fullscreen</span>
+              </>
+            ) : lang === 'ar' ? (
+              <>
+                <span>Space ابدأ</span>
+                <span aria-hidden="true">·</span>
+                <span>S تبديل</span>
+                <span aria-hidden="true">·</span>
+                <span>K نص سريع</span>
+                <span aria-hidden="true">·</span>
+                <span>F شاشة كاملة</span>
+              </>
+            ) : (
+              <>
+                <span>Space 开始</span>
+                <span aria-hidden="true">·</span>
+                <span>S 换向</span>
+                <span aria-hidden="true">·</span>
+                <span>K 文字速译</span>
+                <span aria-hidden="true">·</span>
+                <span>F 全屏</span>
+              </>
+            )}
+          </div>
 
           {statusMessage && (
             <div
-              className={`mt-4 inline-flex max-w-lg flex-wrap items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-[12.5px] ${
+              className={`mt-5 inline-flex max-w-lg flex-wrap items-center justify-center gap-2 rounded-[8px] border px-3.5 py-2 text-[12px] ${
                 isStatusAlert
-                  ? 'border-[var(--accent-vermilion)]/35 bg-[var(--accent-vermilion)]/[0.08] text-[var(--accent-vermilion)]'
-                  : 'border-[var(--hairline-strong)] bg-[#FAF9F5]/85 text-[var(--ink-stone)]'
+                  ? 'border-[var(--accent-vermilion)]/40 bg-[var(--accent-vermilion-soft)] text-[var(--accent-vermilion)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-console)] text-[var(--ink-stone)]'
               }`}
             >
               {isStatusAlert ? (
@@ -210,7 +333,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                     e.stopPropagation();
                     onOpenQuickText();
                   }}
-                  className="ml-1 inline-flex items-center gap-1 rounded-lg bg-[var(--accent-vermilion)] px-2.5 py-1 text-[11.5px] font-medium text-white hover:opacity-90 cursor-pointer"
+                  className="ml-1 inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent-vermilion)] px-2.5 py-1 text-[11px] font-medium text-[#F8F3EC] hover:opacity-90 cursor-pointer"
                 >
                   <Keyboard className="h-3 w-3" />
                   <span>{copy.fallbackTextPrompt}</span>
@@ -220,12 +343,12 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
           )}
 
           {(earbudMode || offlineMode) && (
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[var(--ink-archive)]">
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2 atelier-mono text-[10.5px] text-[var(--ink-archive)]">
               {earbudMode && <span>{copy.earbudFullDuplex}</span>}
               {offlineMode && (
                 <>
                   {earbudMode && <span aria-hidden="true">·</span>}
-                  <span className="text-[var(--accent-vermilion)]">{copy.offlineReady}</span>
+                  <span className="text-[var(--accent-brass)]">{copy.offlineReady}</span>
                 </>
               )}
             </div>
@@ -272,12 +395,12 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                 } ${!para.isLiveStreaming ? 'cursor-pointer' : ''}`}
               >
                 {/* Quiet centered metadata line (unboxed) */}
-                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[#6B6860] atelier-mono tabular-nums">
+                <div className="mb-3 flex flex-wrap items-center justify-center gap-2 text-[11px] text-[var(--ink-archive)] atelier-mono tabular-nums">
                   <span>{timeLabel}</span>
                   {(bidirectionalEnabled || para.direction === 'B') && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className={para.direction === 'B' ? 'text-[var(--accent-vermilion)] font-medium' : 'text-[#4A4842]'}>
+                      <span className={para.direction === 'B' ? 'text-[var(--accent-vermilion)] font-medium' : 'text-[var(--accent-brass)]'}>
                         {para.direction === 'B' ? copy.directionMeToPartner : copy.directionPartnerToMe}
                       </span>
                     </>
@@ -302,7 +425,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   {!para.isLiveStreaming && para.bookmarkKind && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-[var(--accent-vermilion)]">
+                      <span className="text-[var(--accent-brass)]">
                         {para.bookmarkKind === 'highlight'
                           ? copy.highlight
                           : para.bookmarkKind === 'question'
@@ -313,18 +436,18 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   )}
                 </div>
 
-                {/* Source Text (Word-clickable for instant inspect + live draftSourceTail) */}
+                {/* Source Text (Refined Travertine, Word-Clickable) */}
                 {showSource && (para.sourceText || para.draftSourceTail) && (
                   <p
                     dir={srcRtl ? 'rtl' : 'ltr'}
-                    className={`mx-auto max-w-[780px] whitespace-pre-wrap break-words text-[#44423C] ${
+                    className={`mx-auto max-w-[780px] whitespace-pre-wrap break-words text-[var(--ink-stone)] ${
                       isLatest
                         ? srcRtl
-                          ? 'atelier-arabic mb-4 text-[22px] sm:text-[26px] leading-[1.75]'
-                          : 'mb-4 text-[17px] sm:text-[20px] font-normal leading-[1.6]'
+                          ? 'atelier-arabic mb-4 text-[21px] sm:text-[25px] leading-[1.75]'
+                          : 'mb-4 text-[16px] sm:text-[19px] font-normal leading-[1.62]'
                         : srcRtl
-                          ? 'atelier-arabic mb-2.5 text-[19px] sm:text-[21px] leading-[1.7]'
-                          : 'mb-2.5 text-[15px] sm:text-[16.5px] leading-[1.6]'
+                          ? 'atelier-arabic mb-2.5 text-[18px] sm:text-[20px] leading-[1.7]'
+                          : 'mb-2.5 text-[14.5px] sm:text-[16px] leading-[1.6]'
                     }`}
                   >
                     {para.sourceText && (
@@ -346,19 +469,19 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                   </p>
                 )}
 
-                {/* Primary Translated Subtitle (Giant, High-Contrast, Word-Clickable) */}
+                {/* Primary Translated Subtitle (Monumental Warm Ivory Editorial Typography) */}
                 <div>
                   {para.translatedText || para.draftTranslatedStable || para.draftTranslatedTail ? (
                     <p
                       dir={tgtRtl ? 'rtl' : 'ltr'}
-                      className={`mx-auto max-w-[860px] whitespace-pre-wrap break-words text-[#111110] ${
+                      className={`mx-auto max-w-[860px] whitespace-pre-wrap break-words ${
                         isLatest
                           ? tgtRtl
-                            ? 'atelier-arabic text-[34px] sm:text-[44px] lg:text-[50px] font-bold leading-[1.72]'
-                            : 'text-[29px] sm:text-[37px] lg:text-[44px] font-semibold leading-[1.42] tracking-[0.005em]'
+                            ? 'atelier-arabic text-[32px] sm:text-[42px] lg:text-[48px] font-semibold leading-[1.72] text-[var(--ink-primary)]'
+                            : 'text-[26px] sm:text-[34px] lg:text-[42px] font-medium leading-[1.45] tracking-[0.01em] text-[var(--ink-primary)]'
                           : tgtRtl
-                            ? 'atelier-arabic text-[26px] sm:text-[31px] font-semibold leading-[1.72] text-[#22211E]'
-                            : 'text-[22px] sm:text-[26px] font-medium leading-[1.5] text-[#22211E]'
+                            ? 'atelier-arabic text-[24px] sm:text-[29px] font-medium leading-[1.72] text-[var(--ink-primary)]/85'
+                            : 'text-[22px] sm:text-[26px] font-normal leading-[1.52] text-[var(--ink-primary)]/85'
                       }`}
                     >
                       {para.translatedText && (
@@ -387,28 +510,28 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                       )}
                     </p>
                   ) : para.isLiveStreaming ? (
-                    <p className="text-[16px] text-[#5E5C56]">{copy.translating}</p>
+                    <p className="text-[16px] text-[var(--ink-stone)]">{copy.translating}</p>
                   ) : null}
                 </div>
 
                 {/* Inline Arabic Root Notes (Clean unboxed typographic metadata) */}
                 {rootNotes.length > 0 && (
-                  <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-[#56544E]">
+                  <div className="mt-3.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12.5px] text-[var(--ink-stone)]">
                     {rootNotes.map((r) => (
                       <span key={`${para.id}-${r.root}`} className="inline-flex items-center gap-1.5">
-                        <span className="atelier-arabic text-[15px] text-[#141413] font-medium">{r.word}</span>
-                        <span className="atelier-mono text-[11px] text-[#6B6860]">[{r.root}]</span>
+                        <span className="atelier-arabic text-[15px] text-[var(--ink-primary)] font-medium">{r.word}</span>
+                        <span className="atelier-mono text-[11px] text-[var(--accent-brass)]">[{r.root}]</span>
                         <span>{lang === 'en' ? r.meaningEn : r.meaningZh}</span>
                       </span>
                     ))}
                   </div>
                 )}
 
-                {/* Per-Turn Action Controls (touch-accessible on mobile, refined hover reveal on desktop) */}
+                {/* Per-Turn Action Controls */}
                 {!para.isLiveStreaming && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className={`mt-4 flex flex-wrap items-center justify-center gap-4 text-[12px] text-[#5E5C56] transition-opacity duration-150 ${
+                    className={`mt-4 flex flex-wrap items-center justify-center gap-4 text-[12px] text-[var(--ink-archive)] transition-opacity duration-150 ${
                       isLatest || isActive
                         ? 'opacity-100'
                         : 'opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'
@@ -417,7 +540,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                     <button
                       type="button"
                       onClick={() => onSpeakParagraph(para)}
-                      className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                       title={copy.speak}
                     >
                       <Volume2 className="h-3.5 w-3.5 stroke-[1.6]" />
@@ -426,11 +549,11 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                     <button
                       type="button"
                       onClick={() => void handleCopy(para)}
-                      className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                       title={copy.copy}
                     >
                       {copiedId === para.id ? (
-                        <Check className="h-3.5 w-3.5 stroke-[1.8] text-[#111110]" />
+                        <Check className="h-3.5 w-3.5 stroke-[1.8] text-[var(--accent-brass)]" />
                       ) : (
                         <Copy className="h-3.5 w-3.5 stroke-[1.6]" />
                       )}
@@ -448,7 +571,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                     <button
                       type="button"
                       onClick={() => onCaptureVocab(para)}
-                      className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1 hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                       title={copy.addToFsrs}
                     >
                       <BookOpen className="h-3.5 w-3.5 stroke-[1.6]" />
@@ -458,7 +581,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
                       <button
                         type="button"
                         onClick={() => onInspectParagraphUli(para)}
-                        className="inline-flex items-center gap-1 hover:text-[#111110] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                         title={copy.rootAnalysis}
                       >
                         <Cpu className="h-3.5 w-3.5 stroke-[1.6]" />
@@ -472,7 +595,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
           })}
 
           {isRecording && !paragraphs.some((p) => p.isLiveStreaming) && (
-            <div className="flex items-center justify-center gap-2 pt-6 text-[13.5px] text-[#5E5C56]">
+            <div className="flex items-center justify-center gap-2 pt-6 text-[13.5px] text-[var(--ink-stone)]">
               <span
                 className={`atelier-vermilion-dot${audioLevel > 0.04 ? ' is-active' : ''}`}
               />
@@ -480,7 +603,7 @@ export const MinimalCenteredSubtitleStage: React.FC<MinimalCenteredSubtitleStage
             </div>
           )}
 
-          <p className="mt-4 text-[11px] text-[#8A867C]">{copy.tapWordHint}</p>
+          <p className="mt-4 text-[11px] text-[var(--ink-archive)]">{copy.tapWordHint}</p>
           <div className="h-[220px] sm:h-[240px] shrink-0" aria-hidden="true" />
           <div ref={endRef} />
         </div>
