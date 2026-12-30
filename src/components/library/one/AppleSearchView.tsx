@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Clock, Loader2, Search, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Clock, ExternalLink, Loader2, Search, Upload, X } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import type { ExternalRecord } from '../ExternalBookSearch.tsx';
 import { AppleGalleryBookCard, BookCover, LibraryBookCard } from './BookCover.tsx';
@@ -10,6 +10,13 @@ import {
   searchFederatedIslamicAll,
   type IslamicOpenClassic,
 } from '../islamicOpenCatalog.ts';
+import {
+  buildContemporaryStudyGuideBook,
+  hydrateModernZhOpenBook,
+  matchContemporaryChineseBooks,
+  matchModernZhOpenBooks,
+  type ModernZhOpenBook,
+} from '../modernChineseCatalog.ts';
 
 const RECENT_SEARCHES_KEY = 'one_library_apple_recent_searches_v1';
 const MAX_RECENT = 6;
@@ -108,6 +115,8 @@ export interface AppleSearchViewProps {
   onInspectExternalRecord: (record: ExternalRecord) => void;
   onOpenIslamicClassic?: (book: Book) => Promise<void> | void;
   onOpenIslamicHall?: () => void;
+  onOpenModernZhHall?: () => void;
+  onOpenImportModal?: () => void;
 }
 
 export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
@@ -127,6 +136,8 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   onInspectExternalRecord,
   onOpenIslamicClassic,
   onOpenIslamicHall,
+  onOpenModernZhHall,
+  onOpenImportModal,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
@@ -164,6 +175,31 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   const matchedIslamicClassics = useMemo(
     () => (trimmedQuery ? matchIslamicClassics(trimmedQuery) : []),
     [trimmedQuery],
+  );
+  const matchedModernZhOpen = useMemo(
+    () => (trimmedQuery ? matchModernZhOpenBooks(trimmedQuery) : []),
+    [trimmedQuery],
+  );
+  const matchedContemporaryZh = useMemo(
+    () => (trimmedQuery ? matchContemporaryChineseBooks(trimmedQuery) : []),
+    [trimmedQuery],
+  );
+  const handleReadModernZhOpen = useCallback(
+    async (spec: ModernZhOpenBook) => {
+      if (hydratingClassicId) return;
+      setHydratingClassicId(spec.id);
+      try {
+        const book = await hydrateModernZhOpenBook(spec);
+        if (onOpenIslamicClassic) {
+          await onOpenIslamicClassic(book);
+        } else {
+          onOpenShelfBook(book);
+        }
+      } finally {
+        setHydratingClassicId(null);
+      }
+    },
+    [hydratingClassicId, onOpenIslamicClassic, onOpenShelfBook],
   );
   const handleReadIslamicClassic = useCallback(
     async (classic: IslamicOpenClassic) => {
@@ -298,7 +334,11 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   };
 
   const hasResults =
-    matchedShelfBooks.length > 0 || matchedIslamicClassics.length > 0 || catalogResults.length > 0;
+    matchedShelfBooks.length > 0 ||
+    matchedModernZhOpen.length > 0 ||
+    matchedContemporaryZh.length > 0 ||
+    matchedIslamicClassics.length > 0 ||
+    catalogResults.length > 0;
 
   return (
     <div className="max-w-[1080px] mx-auto pt-2 pb-16 space-y-10">
@@ -375,6 +415,128 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                     onQuickRead={() => onOpenShelfBook(book)}
                   />
                 ))}
+              </div>
+            </section>
+          )}
+
+          {/* Group 1.2: Modern & Contemporary Chinese Literature Matches (大冰 / 萧红 / 朱自清 / 余华 / 李娟…) */}
+          {(matchedContemporaryZh.length > 0 || matchedModernZhOpen.length > 0) && (
+            <section className="space-y-4">
+              <div className="flex items-baseline justify-between border-b border-[var(--hairline)] pb-2.5">
+                <h2 className="atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
+                  {isEn ? 'Modern & Contemporary Chinese Literature' : '现代中文文学 · 白话全本与当代热书'}
+                </h2>
+                <div className="flex items-center gap-3">
+                  <span className="atelier-mono text-[11.5px] text-[var(--accent-brass)] tabular-nums">
+                    {matchedContemporaryZh.length + matchedModernZhOpen.length}
+                  </span>
+                  {onOpenModernZhHall && (
+                    <button
+                      type="button"
+                      onClick={onOpenModernZhHall}
+                      className="text-[12px] text-[var(--accent-brass)] hover:underline cursor-pointer"
+                    >
+                      进入现代文学馆 →
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {matchedContemporaryZh.map((item) => (
+                  <div
+                    key={item.id}
+                    className="one-quantum-card flex flex-col justify-between rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3.5 hover:border-[var(--accent-brass)]/45 transition-all"
+                  >
+                    <div className="flex gap-3">
+                      <BookCover title={item.title} author={item.author} language="zh" size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="atelier-mono text-[10px] text-[var(--accent-brass)] truncate">
+                          当代热书 · {item.year}
+                        </div>
+                        <div className="mt-1 atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] truncate">
+                          {item.title}
+                        </div>
+                        <div className="text-[11.5px] text-[var(--ink-stone)]">{item.author}</div>
+                        <p className="mt-1 text-[11.5px] text-[var(--ink-stone)] line-clamp-2">{item.description}</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-[var(--hairline)]">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const guide = buildContemporaryStudyGuideBook(item);
+                            if (onOpenIslamicClassic) void onOpenIslamicClassic(guide);
+                            else onOpenShelfBook(guide);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent-brass)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] cursor-pointer"
+                        >
+                          <BookOpen className="h-3 w-3" />
+                          <span>站内导读本</span>
+                        </button>
+                        {onOpenImportModal && (
+                          <button
+                            type="button"
+                            onClick={onOpenImportModal}
+                            className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--hairline-strong)] px-2 py-1 text-[11px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer"
+                          >
+                            <Upload className="h-3 w-3" />
+                            <span>导入正版</span>
+                          </button>
+                        )}
+                      </div>
+                      <a
+                        href={item.wereadSearchUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-archive)] hover:text-[var(--accent-brass)]"
+                      >
+                        <span>微信读书</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    </div>
+                  </div>
+                ))}
+                {matchedModernZhOpen.map((spec) => {
+                  const busy = hydratingClassicId === spec.id;
+                  return (
+                    <div
+                      key={spec.id}
+                      className="one-quantum-card flex gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3.5 hover:border-[var(--accent-brass)]/45 transition-all"
+                    >
+                      <button
+                        type="button"
+                        disabled={Boolean(hydratingClassicId)}
+                        onClick={() => void handleReadModernZhOpen(spec)}
+                        className="shrink-0 cursor-pointer"
+                      >
+                        <BookCover title={spec.title} author={spec.author} language="zh" size="sm" />
+                      </button>
+                      <div className="min-w-0 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="atelier-mono text-[10px] text-[var(--accent-brass)] truncate">
+                            {spec.badge}
+                          </div>
+                          <div className="mt-1 atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] line-clamp-1">
+                            {spec.title}
+                          </div>
+                          <div className="text-[11.5px] text-[var(--ink-stone)]">{spec.author}</div>
+                        </div>
+                        <div className="mt-2 flex items-center justify-end">
+                          <button
+                            type="button"
+                            disabled={Boolean(hydratingClassicId)}
+                            onClick={() => void handleReadModernZhOpen(spec)}
+                            className="inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-3 py-1 text-[11.5px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] cursor-pointer disabled:opacity-50"
+                          >
+                            {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
+                            <span>{busy ? '同步中…' : '全本直读'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </section>
           )}

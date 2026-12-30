@@ -51,11 +51,19 @@ import type { ReaderFormat } from './one/engine/types.ts';
 import { importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { AppleSearchView } from './one/AppleSearchView.tsx';
 import { IslamicLibraryHall } from './one/IslamicLibraryHall.tsx';
+import { ModernChineseHall } from './one/ModernChineseHall.tsx';
 import {
   ISLAMIC_OPEN_CLASSICS,
   hydrateIslamicClassicBook,
   type IslamicOpenClassic,
 } from './islamicOpenCatalog.ts';
+import {
+  CONTEMPORARY_CHINESE_BOOKS,
+  MODERN_CHINESE_OPEN_BOOKS,
+  buildContemporaryStudyGuideBook,
+  hydrateModernZhOpenBook,
+  type ModernZhOpenBook,
+} from './modernChineseCatalog.ts';
 import { AppleGalleryBookCard, BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
@@ -853,6 +861,21 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       }
     },
     [handleOpenIslamicClassicBook, hydratingIslamicId],
+  );
+
+  const [hydratingModernId, setHydratingModernId] = useState<string | null>(null);
+  const handleQuickOpenModernZh = useCallback(
+    async (spec: ModernZhOpenBook) => {
+      if (hydratingModernId) return;
+      setHydratingModernId(spec.id);
+      try {
+        const hydrated = await hydrateModernZhOpenBook(spec);
+        await handleOpenIslamicClassicBook(hydrated);
+      } finally {
+        setHydratingModernId(null);
+      }
+    },
+    [handleOpenIslamicClassicBook, hydratingModernId],
   );
 
   // 点书直接进书库、用自己的阅读器打开（Boss 2026-12-14）：先导入书架再开阅读器，不嵌页不跳外站。
@@ -1770,6 +1793,27 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <button
             type="button"
             onClick={() => {
+              setNavSection('modern_zh');
+              setTabletSidebarOpen(false);
+            }}
+            className={navItemCls(navSection === 'modern_zh')}
+          >
+            {navSection === 'modern_zh' && activeEdge}
+            <BookOpen
+              className={`w-4 h-4 shrink-0 ${
+                navSection === 'modern_zh' ? 'text-[var(--accent-brass)]' : 'opacity-70'
+              }`}
+            />
+            <span className="truncate flex-1 text-start">
+              {locale === 'en' ? 'Modern Chinese' : locale === 'ar' ? 'الأدب الصيني الحديث' : '现代中文文学'}
+            </span>
+            <span className="atelier-mono text-[10px] text-[var(--accent-brass)]">
+              {MODERN_CHINESE_OPEN_BOOKS.length + CONTEMPORARY_CHINESE_BOOKS.length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setNavSection('islamic');
               setTabletSidebarOpen(false);
             }}
@@ -2563,6 +2607,76 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   })()}
                 </section>
 
+                {/* Featured Modern Chinese Literature Strip right on Library Home */}
+                <section aria-label="现代中文文学馆" className="space-y-4 pt-2">
+                  <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2.5">
+                    <div>
+                      <div className="atelier-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                        MODERN VERNACULAR CHINESE · HEALING & CONTEMPORARY
+                      </div>
+                      <h2 className="mt-0.5 atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
+                        {locale === 'en' ? 'Modern Chinese Literature · Vernacular & Contemporary' : '现代中文文学馆 · 白话治愈与当代热书'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setNavSection('modern_zh')}
+                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-brass)] hover:opacity-80 transition-opacity cursor-pointer"
+                    >
+                      <span>{locale === 'en' ? 'Browse All (24)' : '进入现代文学馆（全本+当代热书）'}</span>
+                      <ChevronRight className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {MODERN_CHINESE_OPEN_BOOKS.slice(0, 4).map((spec) => {
+                      const busy = hydratingModernId === spec.id;
+                      return (
+                        <button
+                          key={spec.id}
+                          type="button"
+                          disabled={Boolean(hydratingModernId)}
+                          onClick={() => void handleQuickOpenModernZh(spec)}
+                          className="one-quantum-card group flex items-center gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/90 p-3 text-left hover:border-[var(--accent-brass)]/50 transition-all cursor-pointer disabled:opacity-60"
+                        >
+                          <BookCover title={spec.title} author={spec.author} language="zh" size="xs" />
+                          <div className="min-w-0 flex-1">
+                            <div className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                              {busy ? '正在同步全本…' : spec.badge}
+                            </div>
+                            <div className="mt-0.5 atelier-serif-zh text-[13.5px] font-medium text-[var(--ink-primary)] truncate group-hover:text-[var(--accent-brass)] transition-colors">
+                              {spec.title}
+                            </div>
+                            <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
+                              {spec.author} · 现代白话全本
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {CONTEMPORARY_CHINESE_BOOKS.slice(0, 2).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => void handleOpenIslamicClassicBook(buildContemporaryStudyGuideBook(item))}
+                        className="one-quantum-card group flex items-center gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/90 p-3 text-left hover:border-[var(--accent-brass)]/50 transition-all cursor-pointer"
+                      >
+                        <BookCover title={item.title} author={item.author} language="zh" size="xs" />
+                        <div className="min-w-0 flex-1">
+                          <div className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                            当代热书 · 站内精读导读
+                          </div>
+                          <div className="mt-0.5 atelier-serif-zh text-[13.5px] font-medium text-[var(--ink-primary)] truncate group-hover:text-[var(--accent-brass)] transition-colors">
+                            {item.title}
+                          </div>
+                          <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
+                            {item.author} · {item.genre}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+
                 {/* Featured Open Islamic Classics Strip right on Library Home */}
                 <section aria-label="伊斯兰典籍馆" className="space-y-4 pt-2">
                   <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2.5">
@@ -2939,6 +3053,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </section>
             )}
 
+            {/* ---- VIEW 3.1: MODERN & CONTEMPORARY CHINESE LITERATURE HALL ---- */}
+            {navSection === 'modern_zh' && (
+              <ModernChineseHall
+                locale={locale}
+                onOpenModernBook={handleOpenIslamicClassicBook}
+                onOpenImportModal={() => setImportModalOpen(true)}
+              />
+            )}
+
             {/* ---- VIEW 3.2: ISLAMIC CLASSICS & OPEN ARCHIVE HALL ---- */}
             {navSection === 'islamic' && (
               <IslamicLibraryHall
@@ -2993,11 +3116,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 onInspectExternalRecord={handleInspectExternalRecord}
                 onOpenIslamicClassic={handleOpenIslamicClassicBook}
                 onOpenIslamicHall={() => setNavSection('islamic')}
+                onOpenModernZhHall={() => setNavSection('modern_zh')}
+                onOpenImportModal={() => setImportModalOpen(true)}
               />
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' || navSection === 'islamic' ? null : loading ? (
+            {navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' || navSection === 'islamic' || navSection === 'modern_zh' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-3 sm:gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
