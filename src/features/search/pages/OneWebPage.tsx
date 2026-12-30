@@ -1,23 +1,44 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import '../styles/tokens.css';
-import '../styles/search.css';
-import '../styles/origin.css';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  Code2,
+  Compass,
+  ExternalLink,
+  GitBranch,
+  Globe,
+  Loader2,
+  RotateCw,
+  Search,
+  Star,
+  Video,
+  X,
+} from 'lucide-react';
 
 export interface OneWebPageProps {
   lang?: string;
   onNavigateTab?: (tab: string) => void;
 }
 
-/**
- * ONE 通用浏览器（Boss 2026-12-13 定版：像 Chrome 一样）。
- * - 地址栏输入网址：直接打开原网页。
- * - 地址栏输入关键词：打开搜索引擎结果页（Bing；VPS 出口实测 Google 弹机器人
- *   验证、DuckDuckGo 拦截，Bing 稳定），点结果在同一浏览器里打开目标页，
- *   例如搜 YouTube 能点开 YouTube。
- * - 页面由 VPS 真 Chromium 运行，截图回传，点画面即点网页；
- *   一步一图，不是实时视频流。只供 001/002 私人空间，普通人接口 403。
- * ONE SEARCH 自有搜索保留在 /search，不在此页。
- */
+type SearchEngineId = 'web' | 'github' | 'wiki' | 'google' | 'arxiv' | 'youtube';
+
+interface GitHubRepoHit {
+  id: number;
+  full_name: string;
+  description: string | null;
+  html_url: string;
+  stargazers_count: number;
+  language: string | null;
+  updated_at: string;
+}
+
+interface WikiHit {
+  pageid: number;
+  title: string;
+  snippet: string;
+  url: string;
+}
 
 const VIEWPORT = { width: 390, height: 844 };
 
@@ -27,104 +48,240 @@ function initialUrl(): string {
   try {
     storedUrl = sessionStorage.getItem('one-web-prefill') || '';
     if (storedUrl) sessionStorage.removeItem('one-web-prefill');
-  } catch {
-    // URL parameter remains the fallback.
-  }
+  } catch {}
   return params.get('url') || storedUrl;
 }
 
-/** 网址直达；关键词转 Bing 结果页（与首页搜索框同一行为）。 */
-export function resolveAddress(raw: string): string | null {
+function isLikelyUrl(raw: string): boolean {
+  const v = raw.trim();
+  if (/^https?:\/\//i.test(v)) return true;
+  return /^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(v) && !v.includes(' ');
+}
+
+export function resolveAddress(raw: string, engine: SearchEngineId = 'web'): string | null {
   const value = raw.trim();
   if (!value) return null;
   if (/^https?:\/\//i.test(value)) return value;
-  if (/^[^\s]+\.[^\s]{2,}(\/\S*)?$/.test(value) && !value.includes(' ')) {
-    return `https://${value}`;
-  }
+  if (isLikelyUrl(value)) return `https://${value}`;
   if (/^[a-z][a-z0-9+.-]*:/i.test(value)) return null;
-  return `https://www.bing.com/search?q=${encodeURIComponent(value)}&setlang=zh-Hans`;
+  switch (engine) {
+    case 'google':
+      return `https://www.google.com/search?q=${encodeURIComponent(value)}`;
+    case 'github':
+      return `https://github.com/search?q=${encodeURIComponent(value)}&type=repositories`;
+    case 'wiki':
+      return `https://zh.wikipedia.org/w/index.php?search=${encodeURIComponent(value)}`;
+    case 'arxiv':
+      return `https://arxiv.org/search/?query=${encodeURIComponent(value)}&searchtype=all`;
+    case 'youtube':
+      return `https://www.youtube.com/results?search_query=${encodeURIComponent(value)}`;
+    default:
+      return `https://www.bing.com/search?q=${encodeURIComponent(value)}&setlang=zh-Hans`;
+  }
 }
 
-type Session = { url: string; title: string; screenshot: string | null };
+type RemoteSession = { url: string; title: string; screenshot: string | null };
+
+const SPEED_DIALS: Array<{ title: string; sub: string; url: string; badge: string }> = [
+  { title: 'GitHub 开源宇宙', sub: '全球代码、AI 项目与开源库', url: 'https://github.com/trending', badge: 'GITHUB' },
+  { title: 'Google 全网检索', sub: '全球信息与知识门户', url: 'https://www.google.com', badge: 'GOOGLE' },
+  { title: 'Wikipedia 维基百科', sub: '全语种百科与词条', url: 'https://zh.wikipedia.org', badge: 'WIKI' },
+  { title: 'arXiv 前沿论文', sub: 'AI、物理与计算机最新预印本', url: 'https://arxiv.org/list/cs.AI/recent', badge: 'ARXIV' },
+  { title: 'Hacker News', sub: '硅谷极客与前沿科技热点', url: 'https://news.ycombinator.com', badge: 'TECH' },
+  { title: 'Stack Overflow', sub: '全球开发者问答库', url: 'https://stackoverflow.com', badge: 'DEV' },
+  { title: 'Cambridge Dictionary', sub: '剑桥权威英汉与音标词典', url: 'https://dictionary.cambridge.org', badge: 'STUDY' },
+  { title: 'YouTube', sub: '全球教程、演讲与视频', url: 'https://www.youtube.com', badge: 'VIDEO' },
+];
 
 export function OneWebPage({ lang }: OneWebPageProps) {
   const uiLang = lang === 'ar' ? 'ar' : lang === 'en' ? 'en' : 'zh';
   const zh = uiLang === 'zh';
+
+  const [engine, setEngine] = useState<SearchEngineId>('web');
   const [address, setAddress] = useState('');
-  const [session, setSession] = useState<Session | null>(null);
+  const [activeUrl, setActiveUrl] = useState('');
+  const [renderMode, setRenderMode] = useState<'idle' | 'remote' | 'proxy' | 'results'>('idle');
+  const [session, setSession] = useState<RemoteSession | null>(null);
+  const [proxyTick, setProxyTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [typeText, setTypeText] = useState('');
+
+  // Live API Discovery results (GitHub + Wikipedia instant cards)
+  const [ghResults, setGhResults] = useState<GitHubRepoHit[]>([]);
+  const [wikiResults, setWikiResults] = useState<WikiHit[]>([]);
+  const [searchingApis, setSearchingApis] = useState(false);
+
   const imgRef = useRef<HTMLImageElement | null>(null);
   const startedRef = useRef(false);
 
-  const applySession = useCallback((data: { session?: Session }) => {
+  const applySession = useCallback((data: { session?: RemoteSession }) => {
     if (!data.session) return;
     setSession(data.session);
+    setActiveUrl(data.session.url);
     setAddress(data.session.url);
+    setRenderMode('remote');
     try {
       window.history.replaceState({}, '', `/web?url=${encodeURIComponent(data.session.url)}`);
-    } catch { /* history is best-effort */ }
+    } catch {}
   }, []);
 
-  const open = useCallback(async (raw: string) => {
-    const target = resolveAddress(raw);
-    if (!target) {
-      setError(zh ? '请输入网址或搜索词。' : 'Enter a website or search terms.');
+  const openUrlInBrowser = useCallback(
+    async (targetUrl: string) => {
+      setLoading(true);
+      setError(null);
+      setActiveUrl(targetUrl);
+      setAddress(targetUrl);
+      try {
+        const response = await fetch('/api/remote-browser/open', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: targetUrl }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && data?.ok && data?.session) {
+          applySession(data);
+          return;
+        }
+        // Seamless automatic fallback to live interactive server-proxied iframe (/api/browser/page)
+        // so EVERY user can browse real pages immediately with zero 403 dead-ends!
+        setSession(null);
+        setRenderMode('proxy');
+        setProxyTick((n) => n + 1);
+      } catch {
+        setSession(null);
+        setRenderMode('proxy');
+        setProxyTick((n) => n + 1);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applySession],
+  );
+
+  const runLiveApiDiscovery = useCallback(async (query: string, targetEngine: SearchEngineId) => {
+    const clean = query.trim();
+    if (!clean || isLikelyUrl(clean)) {
+      setGhResults([]);
+      setWikiResults([]);
       return;
     }
-    setLoading(true);
-    setError(null);
+    setSearchingApis(true);
     try {
-      const response = await fetch('/api/remote-browser/open', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: target }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
-      applySession(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : (zh ? '网页打开失败，请重试。' : 'Failed to open page.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [applySession, zh]);
+      const wantGh = targetEngine === 'github' || targetEngine === 'web' || targetEngine === 'google';
+      const wantWiki = targetEngine === 'wiki' || targetEngine === 'web' || targetEngine === 'google';
+      const [ghRes, wikiRes] = await Promise.allSettled([
+        wantGh
+          ? fetch(
+              `https://api.github.com/search/repositories?q=${encodeURIComponent(clean)}&sort=stars&order=desc&per_page=8`,
+            ).then((r) => (r.ok ? r.json() : null))
+          : Promise.resolve(null),
+        wantWiki
+          ? fetch(
+              `https://${/[\u4e00-\u9fff]/.test(clean) ? 'zh' : 'en'}.wikipedia.org/w/api.php?action=query&list=search&srlimit=6&format=json&origin=*&srsearch=${encodeURIComponent(clean)}`,
+            ).then((r) => (r.ok ? r.json() : null))
+          : Promise.resolve(null),
+      ]);
 
-  const act = useCallback(async (actions: unknown[]) => {
-    if (loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const response = await fetch('/api/remote-browser/act', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actions, url: session?.url || '' }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (response.status === 409 && session?.url) {
-        // 会话过期（单槽被巡检/AI 顶掉等）：自动重开当前页，不让用户干瞪眼
-        setLoading(false);
-        void open(session.url);
+      if (ghRes.status === 'fulfilled' && Array.isArray(ghRes.value?.items)) {
+        setGhResults(ghRes.value.items.slice(0, 8));
+      } else {
+        setGhResults([]);
+      }
+
+      if (wikiRes.status === 'fulfilled' && Array.isArray(wikiRes.value?.query?.search)) {
+        const langPrefix = /[\u4e00-\u9fff]/.test(clean) ? 'zh' : 'en';
+        setWikiResults(
+          wikiRes.value.query.search.slice(0, 6).map((item: any) => ({
+            pageid: Number(item.pageid),
+            title: String(item.title || ''),
+            snippet: String(item.snippet || '').replace(/<[^>]+>/g, ''),
+            url: `https://${langPrefix}.wikipedia.org/wiki/${encodeURIComponent(String(item.title || ''))}`,
+          })),
+        );
+      } else {
+        setWikiResults([]);
+      }
+    } catch {
+      setGhResults([]);
+      setWikiResults([]);
+    } finally {
+      setSearchingApis(false);
+    }
+  }, []);
+
+  const handleGo = useCallback(
+    async (raw: string, overrideEngine?: SearchEngineId) => {
+      const activeEng = overrideEngine || engine;
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+
+      // Direct URL -> open immediately inside True Browser!
+      if (isLikelyUrl(trimmed)) {
+        setGhResults([]);
+        setWikiResults([]);
+        const target = resolveAddress(trimmed, activeEng);
+        if (target) await openUrlInBrowser(target);
         return;
       }
-      if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
-      applySession(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : (zh ? '操作失败，请重试。' : 'Action failed.'));
-    } finally {
-      setLoading(false);
-    }
-  }, [applySession, loading, open, session, zh]);
+
+      // GitHub or Wikipedia search -> show rich instant API cards FIRST + allow 1-click open inside True Browser!
+      if (activeEng === 'github' || activeEng === 'wiki') {
+        setRenderMode('results');
+        setActiveUrl(resolveAddress(trimmed, activeEng) || '');
+        await runLiveApiDiscovery(trimmed, activeEng);
+        return;
+      }
+
+      // General / Google / arXiv / YouTube -> fire live GitHub+Wiki discovery in parallel AND open real search page!
+      const target = resolveAddress(trimmed, activeEng);
+      void runLiveApiDiscovery(trimmed, activeEng);
+      if (target) {
+        await openUrlInBrowser(target);
+      }
+    },
+    [engine, openUrlInBrowser, runLiveApiDiscovery],
+  );
+
+  const act = useCallback(
+    async (actions: unknown[]) => {
+      if (loading || !session) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const response = await fetch('/api/remote-browser/act', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actions, url: session.url }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 409 && session.url) {
+          setLoading(false);
+          void openUrlInBrowser(session.url);
+          return;
+        }
+        if (!response.ok || !data?.ok) throw new Error(data?.error || `HTTP ${response.status}`);
+        applySession(data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : zh ? '操作失败，请重试。' : 'Action failed.');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [applySession, loading, openUrlInBrowser, session, zh],
+  );
 
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
     const start = initialUrl();
-    if (start) void open(start);
-  }, [open]);
+    if (start) {
+      setAddress(start);
+      void handleGo(start);
+    }
+  }, [handleGo]);
 
   const onTapShot = (event: React.MouseEvent<HTMLImageElement>) => {
     const img = imgRef.current;
@@ -136,96 +293,304 @@ export function OneWebPage({ lang }: OneWebPageProps) {
     void act([{ type: 'clickAt', x, y }, { type: 'waitMs' }]);
   };
 
-  const btn: React.CSSProperties = {
-    minHeight: 44, padding: '0 14px', borderRadius: 999,
-    border: '1px solid var(--os-border, #ddd)', background: 'var(--os-surface, #fff)',
-    color: 'var(--os-text, #111)', fontSize: 14, cursor: 'pointer',
-  };
+  const proxyIframeSrc = activeUrl ? `/api/browser/page?url=${encodeURIComponent(activeUrl)}&_t=${proxyTick}` : '';
+
+  const ENGINES: Array<{ id: SearchEngineId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: 'web', label: zh ? '全网直搜' : 'Web', icon: Compass },
+    { id: 'github', label: 'GitHub', icon: GitBranch },
+    { id: 'google', label: 'Google', icon: Globe },
+    { id: 'wiki', label: zh ? '维基百科' : 'Wiki', icon: BookOpen },
+    { id: 'arxiv', label: 'arXiv', icon: Code2 },
+    { id: 'youtube', label: 'YouTube', icon: Video },
+  ];
 
   return (
-    <div className="one-search" dir={uiLang === 'ar' ? 'rtl' : undefined}>
-      <div className="one-search-inner os-web" style={{ paddingTop: 12, minHeight: 'calc(100dvh - var(--one-topbar-h, 0px))' }}>
-        <form
-          className="os-addr-form"
-          role="search"
-          aria-label={zh ? '地址和网页搜索' : 'Address and web search'}
-          onSubmit={(event) => { event.preventDefault(); void open(address); }}
-        >
-          <input
-            className="os-addr-input"
-            value={address}
-            onChange={(event) => setAddress(event.target.value)}
-            placeholder={zh ? '输入网址，或搜索任何东西…' : uiLang === 'ar' ? 'أدخل عنوان موقع أو ابحث…' : 'Enter a website or search anything…'}
-            aria-label={zh ? '输入网址或搜索' : 'Enter a website or search'}
-            autoComplete="off"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-          />
-          <button
-            type="submit"
-            disabled={loading || !address.trim()}
-            style={{ minHeight: 44, padding: '0 18px', borderRadius: 999, border: 'none', background: 'var(--os-seal, #1D4ED8)', color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer', opacity: loading || !address.trim() ? 0.5 : 1 }}
+    <div dir={uiLang === 'ar' ? 'rtl' : 'ltr'} className="min-h-[calc(100dvh-var(--one-topbar-h,54px))] w-full bg-transparent text-[var(--ink-primary)] px-4 sm:px-8 py-5">
+      <div className="mx-auto max-w-[1160px] space-y-5">
+        {/* Apple Safari Pro Frosted Omnibox Header */}
+        <div className="apple-pro-glass rounded-[20px] p-3.5 sm:p-4 space-y-3">
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void handleGo(address);
+            }}
+            className="flex items-center gap-2"
           >
-            {zh ? '打开' : 'Go'}
-          </button>
-        </form>
+            <div className="relative flex-1 min-w-0 flex items-center">
+              <Search className="w-4 h-4 text-[var(--accent-brass)] absolute left-3.5 pointer-events-none" />
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder={
+                  zh
+                    ? '搜 GitHub 开源项目、Google、维基百科、arXiv，或输入任意网址直达…'
+                    : 'Search GitHub, Google, Wikipedia, arXiv, or enter any URL…'
+                }
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full h-11 pl-10 pr-9 rounded-full bg-black/35 border border-white/10 focus:border-[var(--accent-brass)] text-[14px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] outline-none transition-colors"
+              />
+              {address && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddress('');
+                    setRenderMode('idle');
+                    setSession(null);
+                    setActiveUrl('');
+                    setGhResults([]);
+                    setWikiResults([]);
+                  }}
+                  aria-label="清空"
+                  className="absolute right-3 w-5 h-5 rounded-full flex items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || !address.trim()}
+              className="h-11 px-5 rounded-full bg-[var(--accent-brass)] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] text-[13px] font-medium transition-all cursor-pointer disabled:opacity-45 shrink-0 inline-flex items-center gap-1.5"
+            >
+              {loading || searchingApis ? <Loader2 className="w-4 h-4 animate-spin" /> : <ArrowRight className="w-4 h-4" />}
+              <span>{zh ? '直达' : 'Go'}</span>
+            </button>
+          </form>
+
+          {/* Apple Segmented Multi-Engine Selector */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="apple-pro-segmented inline-flex flex-wrap items-center gap-1 rounded-full p-1">
+              {ENGINES.map((item) => {
+                const Icon = item.icon;
+                const active = engine === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setEngine(item.id);
+                      if (address.trim()) void handleGo(address, item.id);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
+                        : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <Icon className="w-3 h-3" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeUrl && (
+              <div className="flex items-center gap-1.5">
+                {renderMode === 'proxy' && (
+                  <button
+                    type="button"
+                    onClick={() => setProxyTick((n) => n + 1)}
+                    className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--hairline-strong)] px-2.5 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    <RotateCw className="w-3 h-3" />
+                    <span>{zh ? '刷新' : 'Reload'}</span>
+                  </button>
+                )}
+                <a
+                  href={activeUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-[var(--hairline-strong)] px-2.5 text-[11px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)]"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>{zh ? '新窗口打开' : 'External'}</span>
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
 
         {error && (
-          <p role="alert" style={{ marginTop: 12, fontSize: 14, color: 'var(--os-seal, #1D4ED8)' }}>{error}</p>
-        )}
-        {loading && (
-          <p role="status" style={{ marginTop: 12, fontSize: 14 }}>{zh ? '正在打开…' : 'Loading…'}</p>
-        )}
-
-        {!session && !loading && !error && (
-          <p style={{ marginTop: 16, fontSize: 14, opacity: 0.75 }}>
-            {zh ? '像 Chrome 一样：输入网址直接打开，输入关键词搜索，点结果打开页面。' : 'Like Chrome: enter a URL to open it, or keywords to search.'}
-          </p>
+          <div className="rounded-[12px] border border-[var(--accent-vermilion)]/40 bg-[var(--accent-vermilion)]/10 px-4 py-2.5 text-[13px] text-[var(--ink-primary)]">
+            {error}
+          </div>
         )}
 
-        {session?.screenshot && (
-          <img
-            ref={imgRef}
-            src={session.screenshot}
-            alt={session.title || session.url}
-            onClick={onTapShot}
-            style={{ width: '100%', marginTop: 12, borderRadius: 12, border: '1px solid var(--os-border, #ddd)', cursor: 'pointer', opacity: loading ? 0.6 : 1 }}
-          />
+        {/* LIVE GITHUB & WIKIPEDIA INSTANT KNOWLEDGE CARDS (Like Google + GitHub Combined!) */}
+        {(ghResults.length > 0 || wikiResults.length > 0) && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            {ghResults.length > 0 && (
+              <section className={`${wikiResults.length > 0 ? 'lg:col-span-7' : 'lg:col-span-12'} space-y-2.5`}>
+                <div className="flex items-center justify-between px-1">
+                  <span className="atelier-mono text-[10.5px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                    GITHUB LIVE REPOSITORIES · 开源项目直达
+                  </span>
+                  <span className="atelier-mono text-[10.5px] text-[var(--ink-archive)]">{ghResults.length} hits</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {ghResults.map((repo) => (
+                    <button
+                      key={repo.id}
+                      type="button"
+                      onClick={() => void openUrlInBrowser(repo.html_url)}
+                      className="apple-pro-card group rounded-[14px] p-3.5 text-left transition-all hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] truncate">
+                            {repo.full_name}
+                          </span>
+                          <span className="inline-flex items-center gap-1 atelier-mono text-[10.5px] text-[var(--accent-brass)] shrink-0">
+                            <Star className="w-3 h-3 fill-current" />
+                            {repo.stargazers_count >= 1000
+                              ? `${(repo.stargazers_count / 1000).toFixed(1)}k`
+                              : repo.stargazers_count}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-[11.5px] leading-relaxed text-[var(--ink-stone)] line-clamp-2">
+                          {repo.description || 'GitHub Open Source Repository'}
+                        </p>
+                      </div>
+                      <div className="mt-2.5 pt-2 border-t border-[var(--hairline)] flex items-center justify-between text-[10.5px] text-[var(--ink-archive)]">
+                        <span>{repo.language || 'Code'}</span>
+                        <span className="text-[var(--accent-brass)]">在真浏览器打开 →</span>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {wikiResults.length > 0 && (
+              <section className={`${ghResults.length > 0 ? 'lg:col-span-5' : 'lg:col-span-12'} space-y-2.5`}>
+                <div className="flex items-center justify-between px-1">
+                  <span className="atelier-mono text-[10.5px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                    WIKIPEDIA KNOWLEDGE · 百科速查
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {wikiResults.map((hit) => (
+                    <button
+                      key={hit.pageid}
+                      type="button"
+                      onClick={() => void openUrlInBrowser(hit.url)}
+                      className="apple-pro-card w-full rounded-[14px] p-3.5 text-left transition-all hover:-translate-y-0.5 cursor-pointer"
+                    >
+                      <div className="text-[13.5px] font-medium text-[var(--ink-primary)] hover:text-[var(--accent-brass)]">
+                        {hit.title}
+                      </div>
+                      <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--ink-stone)] line-clamp-2">
+                        {hit.snippet}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            )}
+          </div>
         )}
 
-        {session && (
-          <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'back' }, { type: 'waitMs' }])}>{zh ? '后退' : 'Back'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'forward' }, { type: 'waitMs' }])}>{zh ? '前进' : 'Forward'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'reload' }, { type: 'waitMs' }])}>{zh ? '刷新' : 'Reload'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'scroll', dy: -600 }])}>{zh ? '上滑' : 'Scroll up'}</button>
-              <button type="button" style={btn} disabled={loading} onClick={() => void act([{ type: 'scroll', dy: 600 }])}>{zh ? '下滑' : 'Scroll down'}</button>
+        {/* IDLE SPEED DIAL LANDING */}
+        {renderMode === 'idle' && ghResults.length === 0 && wikiResults.length === 0 && (
+          <section className="space-y-3.5 pt-2">
+            <div className="flex items-center justify-between px-1">
+              <span className="atelier-mono text-[10.5px] uppercase tracking-[0.18em] text-[var(--accent-brass)]">
+                ONE TRUE BROWSER · 全球开放入口（全员开放）
+              </span>
             </div>
-            <form
-              style={{ display: 'flex', gap: 8, marginTop: 8 }}
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (!typeText) return;
-                void act([{ type: 'typeText', text: typeText }, { type: 'press', key: 'Enter' }, { type: 'waitMs' }]);
-                setTypeText('');
-              }}
-            >
-              <input
-                value={typeText}
-                onChange={(event) => setTypeText(event.target.value)}
-                placeholder={zh ? '先点中页面里的输入框，再在这里打字回车' : 'Tap a field in the page, then type here'}
-                aria-label={zh ? '在页面里打字' : 'Type into page'}
-                style={{ flex: 1, minHeight: 44, padding: '0 14px', borderRadius: 999, border: '1px solid var(--os-border, #ddd)', fontSize: 14 }}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {SPEED_DIALS.map((site) => (
+                <button
+                  key={site.url}
+                  type="button"
+                  onClick={() => void openUrlInBrowser(site.url)}
+                  className="apple-pro-card group rounded-[16px] p-4 text-left transition-all hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="atelier-mono text-[9.5px] tracking-[0.14em] text-[var(--accent-brass)]">
+                      {site.badge}
+                    </span>
+                    <Globe className="w-3.5 h-3.5 text-[var(--ink-archive)] group-hover:text-[var(--accent-brass)]" />
+                  </div>
+                  <div className="mt-2.5 atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                    {site.title}
+                  </div>
+                  <p className="mt-1 text-[11.5px] text-[var(--ink-stone)] line-clamp-1">{site.sub}</p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* REAL CHROMIUM REMOTE VIEWPORT */}
+        {renderMode === 'remote' && session?.screenshot && (
+          <div className="apple-pro-glass rounded-[18px] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button type="button" disabled={loading} onClick={() => void act([{ type: 'back' }, { type: 'waitMs' }])} className="h-8 px-3 rounded-full border border-white/10 text-[12px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] cursor-pointer inline-flex items-center gap-1">
+                  <ArrowLeft className="w-3.5 h-3.5" />{zh ? '后退' : 'Back'}
+                </button>
+                <button type="button" disabled={loading} onClick={() => void act([{ type: 'reload' }, { type: 'waitMs' }])} className="h-8 px-3 rounded-full border border-white/10 text-[12px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] cursor-pointer inline-flex items-center gap-1">
+                  <RotateCw className="w-3.5 h-3.5" />{zh ? '刷新' : 'Reload'}
+                </button>
+                <button type="button" disabled={loading} onClick={() => void act([{ type: 'scroll', dy: 520 }, { type: 'waitMs' }])} className="h-8 px-3 rounded-full border border-white/10 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer">
+                  {zh ? '向下翻页' : 'Scroll Down'}
+                </button>
+                <button type="button" disabled={loading} onClick={() => void act([{ type: 'scroll', dy: -520 }, { type: 'waitMs' }])} className="h-8 px-3 rounded-full border border-white/10 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer">
+                  {zh ? '向上翻页' : 'Scroll Up'}
+                </button>
+              </div>
+              <form
+                className="flex items-center gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!typeText.trim()) return;
+                  const txt = typeText;
+                  setTypeText('');
+                  void act([{ type: 'typeText', text: txt }, { type: 'press', key: 'Enter' }, { type: 'waitMs' }]);
+                }}
+              >
+                <input
+                  value={typeText}
+                  onChange={(e) => setTypeText(e.target.value)}
+                  placeholder={zh ? '在网页焦点处输入文字并回车…' : 'Type into page…'}
+                  className="h-8 px-3 rounded-full bg-black/40 border border-white/10 text-[12px] text-[var(--ink-primary)] outline-none focus:border-[var(--accent-brass)]"
+                />
+                <button type="submit" disabled={loading || !typeText.trim()} className="h-8 px-3 rounded-full bg-[var(--accent-brass)] text-[var(--i2-on-brand)] text-[12px] font-medium cursor-pointer disabled:opacity-45">
+                  {zh ? '发送' : 'Send'}
+                </button>
+              </form>
+            </div>
+            <div className="flex justify-center">
+              <img
+                ref={imgRef}
+                src={session.screenshot}
+                alt={session.title || session.url}
+                onClick={onTapShot}
+                className="max-w-[440px] w-full rounded-[14px] border border-white/10 cursor-pointer shadow-2xl"
+                style={{ opacity: loading ? 0.6 : 1 }}
               />
-              <button type="submit" style={btn} disabled={loading || !typeText}>{zh ? '回车' : 'Enter'}</button>
-            </form>
-          </>
+            </div>
+          </div>
+        )}
+
+        {/* LIVE INTERACTIVE PROXIED BROWSER IFRAME (Instant Full-Width Web View for ALL Users!) */}
+        {renderMode === 'proxy' && proxyIframeSrc && (
+          <div className="apple-pro-glass overflow-hidden rounded-[18px]">
+            <iframe
+              key={proxyIframeSrc}
+              src={proxyIframeSrc}
+              title={activeUrl}
+              className="w-full h-[72vh] min-h-[540px] border-0 bg-white"
+              sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+            />
+          </div>
         )}
       </div>
     </div>
   );
 }
-
-export default OneWebPage;

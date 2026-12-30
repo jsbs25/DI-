@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUp,
+  Bookmark,
   Check,
   Code2,
   Columns2,
@@ -10,6 +11,7 @@ import {
   ExternalLink,
   Eye,
   FileCode2,
+  Gamepad2,
   History,
   Maximize2,
   Minimize2,
@@ -25,6 +27,7 @@ import {
 import type { Language } from '../../types/index.ts';
 import { apiUrl } from '../../apiBase.ts';
 import { highlightCodeBody, renderLatexInlineNodes } from './richTextHelpers.tsx';
+import { saveArtifactCreation } from './creationsStore.ts';
 
 export type ArtifactKind = 'html' | 'svg' | 'react' | 'mermaid' | 'code' | 'markdown';
 
@@ -71,6 +74,19 @@ function escapeHtml(raw: string): string {
 
 const RUNTIME_BRIDGE_SCRIPT = `<script>
 (function(){
+  try { window.localStorage.getItem('__t'); } catch(e) {
+    var __mem = Object.create(null);
+    var __store = {
+      getItem: function(k){ return Object.prototype.hasOwnProperty.call(__mem, k) ? __mem[k] : null; },
+      setItem: function(k, v){ __mem[String(k)] = String(v); },
+      removeItem: function(k){ delete __mem[String(k)]; },
+      clear: function(){ __mem = Object.create(null); },
+      key: function(i){ return Object.keys(__mem)[i] || null; },
+      get length(){ return Object.keys(__mem).length; }
+    };
+    try { Object.defineProperty(window, 'localStorage', { value: __store, configurable: true }); } catch(_) {}
+    try { Object.defineProperty(window, 'sessionStorage', { value: __store, configurable: true }); } catch(_) {}
+  }
   function send(level, args) {
     try {
       var text = Array.prototype.slice.call(args).map(function(a){
@@ -808,6 +824,8 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
   const [liveCode, setLiveCode] = useState<string>(active?.content || '');
   const [consoleLogs, setConsoleLogs] = useState<ConsoleEntry[]>([]);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [savedToArcade, setSavedToArcade] = useState(false);
+  const previewIframeRef = useRef<HTMLIFrameElement | null>(null);
   const [healing, setHealing] = useState(false);
   const [healDiagnosis, setHealDiagnosis] = useState<string | null>(null);
   const [versionHistory, setVersionHistory] = useState<Record<string, ArtifactVersionSnapshot[]>>({});
@@ -1078,10 +1096,16 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
           }`}
         >
           <iframe
+            ref={previewIframeRef}
             key={`${active.id}_${reloadTick}`}
             srcDoc={srcDoc}
             title={active.title}
-            sandbox="allow-scripts allow-forms allow-modals allow-popups"
+            sandbox="allow-scripts allow-forms allow-modals allow-popups allow-pointer-lock"
+            onLoad={() => {
+              try {
+                previewIframeRef.current?.contentWindow?.focus();
+              } catch {}
+            }}
             className={frameBoxClass}
           />
         </div>
@@ -1144,42 +1168,42 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
 
         <div className="flex items-center gap-1">
           {canVisualPreview && (
-            <div className="mr-1 flex items-center border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-0.5">
+            <div className="mr-1 flex items-center rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-0.5 shrink-0">
               <button
                 type="button"
                 onClick={() => setTab('preview')}
-                className={`inline-flex h-6 items-center gap-1 px-2 text-[11px] transition-colors cursor-pointer ${
+                className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
                   effectiveTab === 'preview'
                     ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
                     : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                <Eye className="h-3 w-3" />
-                <span>{isZh ? '实时预览' : 'Preview'}</span>
+                <Eye className="h-3 w-3 shrink-0" />
+                <span>{isZh ? '游玩' : 'Play'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('split')}
-                className={`hidden sm:inline-flex h-6 items-center gap-1 px-2 text-[11px] transition-colors cursor-pointer ${
+                className={`hidden sm:inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
                   effectiveTab === 'split'
                     ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
                     : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
                 title={isZh ? '左编右看' : 'Split view'}
               >
-                <Columns2 className="h-3 w-3" />
+                <Columns2 className="h-3 w-3 shrink-0" />
                 <span>{isZh ? '分屏' : 'Split'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setTab('code')}
-                className={`inline-flex h-6 items-center gap-1 px-2 text-[11px] transition-colors cursor-pointer ${
+                className={`inline-flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] whitespace-nowrap transition-colors cursor-pointer ${
                   effectiveTab === 'code'
                     ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium'
                     : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                <Code2 className="h-3 w-3" />
+                <Code2 className="h-3 w-3 shrink-0" />
                 <span>{isZh ? '代码' : 'Code'}</span>
               </button>
             </div>
@@ -1224,6 +1248,43 @@ export const ArtifactCanvas: React.FC<ArtifactCanvasProps> = ({
                 <Smartphone className="h-3.5 w-3.5" />
               </button>
             </div>
+          )}
+
+          {isFrameArtifact && (
+            <button
+              type="button"
+              onClick={() => {
+                saveArtifactCreation({ ...active, content: draftCode }, 'game');
+                setSavedToArcade(true);
+                window.setTimeout(() => setSavedToArcade(false), 1800);
+              }}
+              className={`inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                savedToArcade
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                  : 'border-[var(--accent-brass)]/45 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] hover:bg-[var(--accent-brass)] hover:text-[var(--i2-on-brand)]'
+              }`}
+              title={isZh ? '永久保存到我的造物游乐场，随时打开玩' : 'Save to My Playable Arcade'}
+            >
+              {savedToArcade ? <Check className="h-3 w-3 shrink-0" /> : <Bookmark className="h-3 w-3 shrink-0" />}
+              <span>{savedToArcade ? (isZh ? '已收藏' : 'Saved') : isZh ? '收藏' : 'Save'}</span>
+            </button>
+          )}
+
+          {isFrameArtifact && (
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  previewIframeRef.current?.focus();
+                  previewIframeRef.current?.contentWindow?.focus();
+                } catch {}
+              }}
+              className="hidden sm:inline-flex h-7 items-center gap-1 rounded-full border border-[var(--hairline-strong)] px-2.5 text-[11px] whitespace-nowrap shrink-0 text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+              title={isZh ? '聚焦键盘操控游戏' : 'Focus keyboard controls'}
+            >
+              <Gamepad2 className="h-3.5 w-3.5 shrink-0" />
+              <span>{isZh ? '聚焦' : 'Focus'}</span>
+            </button>
           )}
 
           {isFrameArtifact && (

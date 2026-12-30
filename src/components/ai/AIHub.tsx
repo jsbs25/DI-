@@ -20,6 +20,7 @@ import {
   Eye,
   FileDown,
   FileText,
+  Gamepad2,
   GitBranch,
   Globe,
   GraduationCap,
@@ -62,6 +63,7 @@ import { AudioLiveClient } from './audioLiveClient.ts';
 import { appendAiMemoryTokenParam, getAiProfileKey } from '../../utils/aiProfile.ts';
 import { unlockSteadyVoiceAudio } from '../../utils/steadyVoicePlayer.ts';
 import { ArtifactCanvas, canPreviewArtifact, type ArtifactItem, type ArtifactKind } from './ArtifactCanvas.tsx';
+import { loadSavedCreations, type SavedCreation } from './creationsStore.ts';
 import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrowser.tsx';
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
 import { CognitiveMemoryGraph } from './CognitiveMemoryGraph.tsx';
@@ -485,15 +487,15 @@ const WELCOME_STUDIO_STARTERS: ReadonlyArray<{
     index: '02',
     id: 'code-canvas',
     mode: 'build',
-    zhLabel: '代码画布',
-    enLabel: 'Code Canvas',
-    arLabel: 'لوحة الكود',
-    zhDesc: '构建单文件交互式 React / SVG 作品并实时运行预览',
-    enDesc: 'Build interactive React / SVG artifacts with live Canvas preview',
-    arDesc: 'بناء تطبيقات React / SVG تفاعلية مع معاينة حيّة فورية',
-    zhPrompt: '请用单文件 React + Tailwind CSS 构建一个黑曜石与香槟金建筑感配色的极简专注计时器（支持专注/休整切换、柔和进度环与会话记录），并在右侧实时画布渲染预览。',
-    enPrompt: 'Build a single-file interactive React + Tailwind CSS architectural focus timer in warm obsidian and champagne brass (with focus/rest modes, radial progress dial, and session log) for live Canvas preview.',
-    arPrompt: 'ابنِ مؤقّت تركيز معماري تفاعلي بملف React واحد بألوان الأوبسيديان الداكن والنحاس الدافئ مع معاينة حيّة في اللوحة.',
+    zhLabel: '现写可玩游戏',
+    enLabel: 'Playable Game Studio',
+    arLabel: 'استوديو الألعاب التفاعلية',
+    zhDesc: '让 AI 现场编写 HTML5 游戏或交互应用，直接在网站里实时畅玩并收藏',
+    enDesc: 'Generate a playable HTML5 game or interactive app and play it live right here',
+    arDesc: 'أنشئ لعبة تفاعلية بالكود والعبها مباشرة داخل الموقع',
+    zhPrompt: '请直接编写一个单文件完整 HTML5 Canvas 可玩游戏《星际霓虹战机》：采用苹果黑曜石与香槟金高级视觉风格，支持方向键/WASD/鼠标移动和空格自动射击、粒子爆炸特效、连击积分、难度递进、Game Over 重开按钮，确保在右侧画布里立刻可以直接畅玩。',
+    enPrompt: 'Build a complete single-file playable HTML5 Canvas game "Obsidian Starfighter" in Apple Space Black & Champagne Gold aesthetic, with keyboard/mouse movement, auto-fire, particle explosions, combo score, and instant restart so I can play it live in the Canvas right now.',
+    arPrompt: 'ابنِ لعبة HTML5 Canvas كاملة وقابلة للعب فوراً بتصميم فاخر مع تحكم بلوحة المفاتيح والماوس ونظام نقاط وإعادة تشغيل فورية.',
   },
   {
     index: '03',
@@ -565,6 +567,28 @@ export const AIHub: React.FC<AIHubProps> = ({
   const [browserActiveUrl, setBrowserActiveUrl] = useState('');
   const [artifacts, setArtifacts] = useState<ArtifactItem[]>([]);
   const [activeArtifactId, setActiveArtifactId] = useState('');
+  const [savedCreations, setSavedCreations] = useState<SavedCreation[]>(() => loadSavedCreations());
+
+  useEffect(() => {
+    const syncCreations = () => setSavedCreations(loadSavedCreations());
+    window.addEventListener('one-creations-updated', syncCreations);
+    return () => window.removeEventListener('one-creations-updated', syncCreations);
+  }, []);
+
+  const handleOpenPlayableArcade = useCallback(() => {
+    const allCreations = loadSavedCreations();
+    setSavedCreations(allCreations);
+    setArtifacts((prev) => {
+      const existingIds = new Set(prev.map((a) => a.id));
+      const merged = [...prev, ...allCreations.filter((c) => !existingIds.has(c.id))];
+      return merged;
+    });
+    const firstId = artifacts[0]?.id || allCreations[0]?.id || '';
+    if (firstId) setActiveArtifactId(firstId);
+    setRightFullscreen(false);
+    setRightPane('artifact');
+    setRightOpen(true);
+  }, [artifacts]);
 
   // Live Hands-Free Voice Chat state (Gemini Live native full-duplex human voice)
   const [voiceChatOpen, setVoiceChatOpen] = useState(false);
@@ -3696,7 +3720,7 @@ export const AIHub: React.FC<AIHubProps> = ({
                 <span className="truncate max-w-[160px] sm:max-w-[210px]">
                   {customApiCfg.apiKey.trim().length >= 12 ? customApiCfg.model || 'Custom Frontier' : activeFrontierModel.label}
                 </span>
-                <span className="hidden md:inline rounded-full bg-[var(--accent-brass-soft)] px-1.5 py-0.5 atelier-mono text-[9.5px] text-[var(--accent-brass)]">
+                <span className={`hidden ${rightOpen ? '2xl:inline' : 'md:inline'} rounded-full bg-[var(--accent-brass-soft)] px-1.5 py-0.5 atelier-mono text-[9.5px] text-[var(--accent-brass)] whitespace-nowrap`}>
                   {customApiCfg.apiKey.trim().length >= 12 ? 'BYOK' : isZh ? activeFrontierModel.badgeZh : activeFrontierModel.badgeEn}
                 </span>
                 <ChevronDown className={`h-3.5 w-3.5 text-[var(--ink-stone)] transition-transform ${modelPickerOpen ? 'rotate-180' : ''}`} />
@@ -3852,28 +3876,30 @@ export const AIHub: React.FC<AIHubProps> = ({
 
             <button
               type="button"
+              onClick={handleOpenPlayableArcade}
+              title={isZh ? '打开我的造物游乐场（立即畅玩 AI 生成的游戏与交互应用）' : 'Open Playable Creations Arcade'}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                rightOpen && rightPane === 'artifact'
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                  : 'border-[var(--accent-brass)]/45 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] hover:border-[var(--accent-brass)]'
+              }`}
+            >
+              <Gamepad2 className="h-3.5 w-3.5 shrink-0" />
+              <span>{isZh ? `造物游乐场` : 'Arcade'}</span>
+              {savedCreations.length > 0 && (
+                <span className="atelier-mono text-[10px] opacity-80">{savedCreations.length}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={openVoiceChat}
               title={isZh ? '启动实时沉浸语音对话舱' : 'Hands-free Live Voice'}
-              className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)] transition-all cursor-pointer whitespace-nowrap"
+              className={`hidden ${rightOpen ? '2xl:inline-flex' : 'md:inline-flex'} h-8 items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)] transition-all cursor-pointer whitespace-nowrap`}
             >
               <AudioLines className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
               <span>{isZh ? '语音舱' : 'Voice'}</span>
             </button>
-
-            {artifacts.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRightFullscreen(false);
-                  setRightPane('artifact');
-                  setRightOpen(true);
-                }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] px-3 text-[11.5px] text-[var(--accent-brass)] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                <Code2 className="h-3.5 w-3.5 stroke-[1.6]" />
-                <span>{isZh ? '画布' : 'Canvas'}</span>
-              </button>
-            )}
 
             {!isEmptyState && (
               <button
@@ -4125,6 +4151,13 @@ export const AIHub: React.FC<AIHubProps> = ({
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
                   {
+                    id: 'ws_arcade',
+                    icon: Gamepad2,
+                    label: isZh ? '造物游乐场 · 即开即玩' : 'Playable Arcade',
+                    sub: isZh ? '现玩黑金贪吃蛇 & AI 游戏库' : 'Play saved AI games & apps',
+                    onClick: () => handleOpenPlayableArcade(),
+                  },
+                  {
                     id: 'ws_browser',
                     icon: Globe,
                     label: isZh ? '真浏览器分屏' : 'True Browser',
@@ -4148,17 +4181,6 @@ export const AIHub: React.FC<AIHubProps> = ({
                     label: isZh ? '沉浸语音对话舱' : 'Live Voice Cabin',
                     sub: isZh ? '免手打双工语音' : 'Hands-free duplex',
                     onClick: () => openVoiceChat(),
-                  },
-                  {
-                    id: 'ws_graph',
-                    icon: Brain,
-                    label: isZh ? '认知记忆星图' : 'Memory Graph',
-                    sub: isZh ? '长期跨会话记忆' : 'Neural memory web',
-                    onClick: () => {
-                      setRightFullscreen(false);
-                      setRightPane('graph');
-                      setRightOpen(true);
-                    },
                   },
                 ].map((ws) => {
                   const Icon = ws.icon;

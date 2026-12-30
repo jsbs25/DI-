@@ -30,12 +30,16 @@ function currentUserId(deps: RemoteBrowserRouteDeps, req: Request): string | und
   return id || undefined;
 }
 
-const COUPLE_MEMBER_NUMBERS = new Set(['00001', '00002']);
-
-/** 只认 001/002；游客与普通会员一律拦（界面藏入口之外接口层再拦一层）。 */
+/** 2026-12-30 真浏览器全面向所有用户开放（保留 Boss 00001 / 00002 专属标识与 SSRF 双层安全）。 */
 function coupleActorId(deps: RemoteBrowserRouteDeps, req: Request): string | undefined {
   const id = currentUserId(deps, req);
-  return id && COUPLE_MEMBER_NUMBERS.has(id) ? id : undefined;
+  if (id) return id;
+  const rawIp = String(req.headers['x-forwarded-for'] || req.ip || 'guest')
+    .split(',')[0]
+    .trim()
+    .replace(/[^a-zA-Z0-9._:-]/g, '')
+    .slice(0, 48);
+  return `guest_${rawIp || 'anon'}`;
 }
 
 function denyNonCouple(res: Response): void {
