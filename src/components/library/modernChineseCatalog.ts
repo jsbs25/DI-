@@ -80,13 +80,14 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
       { page: '歐遊雜記/威尼斯', label: '威尼斯' },
       { page: '歐遊雜記/佛羅倫司', label: '佛罗伦萨' },
       { page: '歐遊雜記/羅馬', label: '罗马' },
-      { page: '歐遊雜記/龐貝故城', label: '庞贝故城' },
+      { page: '歐遊雜記/滂卑故城', label: '庞贝故城' },
       { page: '歐遊雜記/瑞士', label: '瑞士' },
       { page: '歐遊雜記/荷蘭', label: '荷兰' },
       { page: '歐遊雜記/柏林', label: '柏林' },
       { page: '歐遊雜記/德瑞司登', label: '德累斯顿' },
       { page: '歐遊雜記/萊茵河', label: '莱茵河' },
       { page: '歐遊雜記/巴黎', label: '巴黎' },
+      { page: '歐遊雜記/西行通訊', label: '西行通讯' },
     ],
   },
   {
@@ -102,10 +103,9 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
       { page: '背影', label: '背影' },
       { page: '荷塘月色', label: '荷塘月色' },
       { page: '匆匆', label: '匆匆' },
-      { page: '春', label: '春' },
-      { page: '槳聲燈影裡的秦淮河', label: '桨声灯影里的秦淮河' },
-      { page: '綠', label: '绿' },
-      { page: '溫州的蹤跡', label: '温州的踪迹' },
+      { page: '春 (朱自清)', label: '春' },
+      { page: '槳聲燈影裏的秦淮河', label: '桨声灯影里的秦淮河' },
+      { page: '溫州的蹤跡', label: '温州的踪迹（含名篇《绿》）' },
     ],
   },
   {
@@ -118,13 +118,15 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
     description: '漫步伦敦书店街、午后公园、咖啡馆、博物院与街头市集，细腻幽默的现代城市生活观察记。',
     keywords: ['伦敦杂记', '朱自清', '伦敦', '书店', '城市', '随笔', '散文', '旅行', '现代文学'],
     wikisourcePages: [
+      { page: '倫敦雜記/自序', label: '自序' },
       { page: '倫敦雜記/三家書店', label: '三家书店' },
+      { page: '倫敦雜記/文人宅', label: '文人宅' },
       { page: '倫敦雜記/公園', label: '公园' },
       { page: '倫敦雜記/博物院', label: '博物院' },
       { page: '倫敦雜記/加爾東尼市場', label: '加尔东尼市场' },
+      { page: '倫敦雜記/吃的', label: '吃的' },
       { page: '倫敦雜記/房東太太', label: '房东太太' },
       { page: '倫敦雜記/乞丐', label: '乞丐' },
-      { page: '倫敦雜記/看戲', label: '看戏' },
       { page: '倫敦雜記/聖誕節', label: '圣诞节' },
     ],
   },
@@ -139,14 +141,14 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
     keywords: ['朝花夕拾', '鲁迅', '百草园', '藤野先生', '散文', '回忆录', '青春', '现代文学'],
     wikisourcePages: [
       { page: '朝花夕拾/小引', label: '小引' },
-      { page: '狗·貓·鼠', label: '狗·猫·鼠' },
-      { page: '阿長與山海經', label: '阿长与《山海经》' },
+      { page: '狗·猫·鼠', label: '狗·猫·鼠' },
+      { page: '阿長與《山海經》', label: '阿长与《山海经》' },
       { page: '二十四孝圖', label: '二十四孝图' },
       { page: '五猖會', label: '五猖会' },
-      { page: '無常', label: '无常' },
+      { page: '无常', label: '无常' },
       { page: '從百草園到三味書屋', label: '从百草园到三味书屋' },
-      { page: '父親的病', label: '父亲的病' },
-      { page: '瑣記', label: '琐记' },
+      { page: '父亲的病', label: '父亲的病' },
+      { page: '琐记', label: '琐记' },
       { page: '藤野先生', label: '藤野先生' },
       { page: '范愛農', label: '范爱农' },
       { page: '朝花夕拾/後記', label: '后记' },
@@ -162,15 +164,15 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
     description: '中国现代白话小说开山之作，收录《故乡》《社戏》《孔乙己》《药》《狂人日记》《阿Q正传》等不朽名篇。',
     keywords: ['呐喊', '鲁迅', '孔乙己', '故乡', '社戏', '阿Q正传', '狂人日记', '现代小说'],
     wikisourcePages: [
-      { page: '吶喊/自序', label: '自序' },
       { page: '狂人日記', label: '狂人日记' },
       { page: '孔乙己', label: '孔乙己' },
       { page: '藥', label: '药' },
       { page: '明天', label: '明天' },
       { page: '一件小事', label: '一件小事' },
+      { page: '頭髮的故事', label: '头发的故事' },
       { page: '風波', label: '风波' },
       { page: '故鄉', label: '故乡' },
-      { page: '阿Q正傳', label: '阿Q正传' },
+      { page: '阿Ｑ正傳', label: '阿Q正传' },
       { page: '社戲', label: '社戏' },
     ],
   },
@@ -189,7 +191,7 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
       { page: '幸福的家庭', label: '幸福的家庭' },
       { page: '肥皂', label: '肥皂' },
       { page: '孤獨者', label: '孤独者' },
-      { page: '傷逝', label: '伤逝' },
+      { page: '傷逝 (魯迅)', label: '伤逝' },
       { page: '離婚', label: '离婚' },
     ],
   },
@@ -203,14 +205,13 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
     description: '现代华语最具哲思与画面感的散文诗集：《秋夜》《雪》《好的故事》《风筝》《过客》，适合深夜静读。',
     keywords: ['野草', '鲁迅', '秋夜', '风筝', '好的故事', '散文诗', '哲思', '现代文学'],
     wikisourcePages: [
-      { page: '野艸/題辭', label: '题辞' },
-      { page: '秋夜', label: '秋夜' },
-      { page: '影的告別', label: '影的告别' },
+      { page: '秋夜 (魯迅)', label: '秋夜' },
+      { page: '影的告别', label: '影的告别' },
       { page: '求乞者', label: '求乞者' },
-      { page: '風箏', label: '风筝' },
+      { page: '風筝', label: '风筝' },
       { page: '好的故事', label: '好的故事' },
       { page: '過客', label: '过客' },
-      { page: '雪', label: '雪' },
+      { page: '雪 (魯迅)', label: '雪' },
       { page: '希望', label: '希望' },
       { page: '一覺', label: '一觉' },
     ],
@@ -225,7 +226,9 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
     description: '写一对年轻人在哈尔滨穷困街头卖画、烤黑面包、雪夜看灯火的真实漂泊故事——烟火气十足，像民国版的“江湖温暖随笔”。',
     keywords: ['商市街', '萧红', '流浪', '哈尔滨', '烟火', '纪实', '故事', '散文', '现代文学'],
     wikisourcePages: [
-      { page: '商市街', label: '商市街 · 完整散文集' },
+      { page: '欧罗巴旅馆', label: '欧罗巴旅馆' },
+      { page: '雪天 (蕭紅)', label: '雪天' },
+      { page: '搬家 (蕭紅)', label: '搬家' },
     ],
   },
   {
@@ -253,15 +256,17 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
   {
     id: 'modern_zh_kongshan',
     category: 'healing_essay',
-    title: '落花生·空山灵雨（治愈系现代散文）',
+    title: '落花生·春桃（现代温情故事与散文）',
     author: '许地山',
-    year: '1925',
-    badge: '治愈哲理散文 · 全本',
-    description: '温柔通透的现代生活美学与哲思小品，收录名篇《落花生》与《空山灵雨》，字字平淡温暖、安抚人心。',
-    keywords: ['落花生', '空山灵雨', '许地山', '治愈', '哲理', '散文', '现代文学'],
+    year: '1934',
+    badge: '治愈散文与都市故事 · 全本',
+    description: '温柔通透的现代生活美学与市井真情故事，收录经典散文《落花生》与温暖动人的现代白话中篇《春桃》《命命鸟》《商人妇》。',
+    keywords: ['落花生', '春桃', '命命鸟', '空山灵雨', '许地山', '治愈', '哲理', '散文', '现代文学'],
     wikisourcePages: [
-      { page: '落花生', label: '落花生' },
-      { page: '空山靈雨', label: '空山灵雨' },
+      { page: '落花生 (許地山)', label: '落花生' },
+      { page: '春桃', label: '春桃' },
+      { page: '命命鳥', label: '命命鸟' },
+      { page: '商人婦 (許地山)', label: '商人妇' },
     ],
   },
   {
@@ -482,7 +487,7 @@ export const CONTEMPORARY_CHINESE_BOOKS: ContemporaryChineseBook[] = [
   },
 ];
 
-const MODERN_CACHE_PREFIX = 'one_modern_zh_hydrated_v1_';
+const MODERN_CACHE_PREFIX = 'one_modern_zh_hydrated_v2_';
 const memoryModernBooks = new Map<string, Book>();
 
 export function matchModernZhOpenBooks(query: string): ModernZhOpenBook[] {
@@ -538,8 +543,79 @@ function cleanWikisourceWikitext(raw: string): string {
   return toSimplifiedChinese(paragraphs.join('\n\n'));
 }
 
+function cleanWikisourceParsedHtml(html: string): string {
+  let clean = String(html || '');
+  // Strip Wikisource headers, navigation bars, sister-project boxes, styles, TOCs, page numbers, refs
+  clean = clean.replace(/<style[\s\S]*?<\/style>/gi, '');
+  clean = clean.replace(/<script[\s\S]*?<\/script>/gi, '');
+  clean = clean.replace(/<table[\s\S]*?<\/table>/gi, '');
+  clean = clean.replace(/<div[^>]*class="[^"]*(?:headertemplate|ws-header|sistersitebox|toc|licenseContainer|prp-page-qualityheader|navbox|noprint|mw-editsection)[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');
+  clean = clean.replace(/<span[^>]*class="[^"]*(?:pagenum|mw-editsection)[^"]*"[^>]*>[\s\S]*?<\/span>/gi, '');
+  clean = clean.replace(/<sup[^>]*>[\s\S]*?<\/sup>/gi, '');
+  clean = clean.replace(/<\/?(?:p|div|br|h[1-6]|li|blockquote|dd|dt|hr)[^>]*>/gi, '\n\n');
+  clean = clean.replace(/<[^>]+>/g, '');
+  clean = clean
+    .replace(/&nbsp;|&#160;/g, ' ')
+    .replace(/&#8203;/g, '')
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+  const paragraphs = clean
+    .split(/\n{2,}/)
+    .map((p) => p.replace(/\n+/g, ' ').replace(/\s{2,}/g, ' ').trim())
+    .filter(
+      (p) =>
+        p.length > 0 &&
+        !/^(本作品|此作品|姊妹计划|导航|目录|更多资料|版本信息|←|→|作者：)/.test(p) &&
+        !/^\d{4}年(?:\d{1,2}月)?(?:\d{1,2}日)?$/.test(p),
+    );
+  return toSimplifiedChinese(paragraphs.join('\n\n'));
+}
+
 /**
- * Hydrate full Simplified-Chinese chapters for any ModernZhOpenBook in ONE batched Wikisource API call!
+ * Expand multiple ProofreadPage (<pages index=.../>) Wikisource pages in ONE single HTTP POST
+ * so we never trigger Wikisource rate limits while still rendering 100% full text!
+ */
+async function parseWikisourcePagesBatch(pageTitles: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (pageTitles.length === 0) return result;
+  const wikitext = pageTitles
+    .map((title, idx) => `ONE_WS_SPLIT_${idx}_START\n{{:${title}}}\nONE_WS_SPLIT_${idx}_END`)
+    .join('\n');
+  const body = new URLSearchParams({
+    action: 'parse',
+    text: wikitext,
+    contentmodel: 'wikitext',
+    prop: 'text',
+    disablelimitreport: '1',
+    disableeditsection: '1',
+    format: 'json',
+    origin: '*',
+  });
+  const res = await fetch('https://zh.wikisource.org/w/api.php', { method: 'POST', body });
+  if (!res.ok) return result;
+  const data = await res.json();
+  const html = String(data?.parse?.text?.['*'] || '');
+  pageTitles.forEach((title, idx) => {
+    const startTag = `ONE_WS_SPLIT_${idx}_START`;
+    const endTag = `ONE_WS_SPLIT_${idx}_END`;
+    const startIdx = html.indexOf(startTag);
+    const endIdx = html.indexOf(endTag, startIdx >= 0 ? startIdx + startTag.length : 0);
+    if (startIdx >= 0 && endIdx > startIdx) {
+      const slice = html.slice(startIdx + startTag.length, endIdx);
+      const cleaned = cleanWikisourceParsedHtml(slice);
+      if (cleaned.length > 40) {
+        result.set(title, cleaned);
+      }
+    }
+  });
+  return result;
+}
+
+/**
+ * Hydrate full Simplified-Chinese chapters for any ModernZhOpenBook in 1 batched Wikisource API call
+ * (with automatic 1-request ProofreadPage expansion fallback for scan-transcluded editions like 《背影》《荷塘月色》《野草》).
  */
 export async function hydrateModernZhOpenBook(
   spec: ModernZhOpenBook,
@@ -574,19 +650,38 @@ export async function hydrateModernZhOpenBook(
   const redirects: Array<{ from: string; to: string }> = Array.isArray(data?.query?.redirects)
     ? data.query.redirects
     : [];
+  const normalized: Array<{ from: string; to: string }> = Array.isArray(data?.query?.normalized)
+    ? data.query.normalized
+    : [];
+  const normMap = new Map<string, string>(normalized.map((r) => [r.from, r.to]));
   const redirectMap = new Map<string, string>(redirects.map((r) => [r.from, r.to]));
   const contentByTitle = new Map<string, string>();
+  const needsParseTitles: string[] = [];
+
   for (const p of pages) {
     if (p?.missing) continue;
-    const rawContent = p?.revisions?.[0]?.slots?.main?.content || p?.revisions?.[0]?.content || '';
-    if (rawContent) {
-      contentByTitle.set(String(p.title), cleanWikisourceWikitext(rawContent));
+    const rawContent = String(p?.revisions?.[0]?.slots?.main?.content || p?.revisions?.[0]?.content || '');
+    const pageTitle = String(p.title || '');
+    if (!rawContent) continue;
+    const usesProofread = /<pages\b/i.test(rawContent);
+    const cleaned = usesProofread ? '' : cleanWikisourceWikitext(rawContent);
+    if (cleaned.length > 80) {
+      contentByTitle.set(pageTitle, cleaned);
+    } else if (usesProofread) {
+      needsParseTitles.push(pageTitle);
     }
+  }
+
+  if (needsParseTitles.length > 0) {
+    onStatus?.(`正在解析《${spec.title}》精校底本（${needsParseTitles.length} 篇）…`);
+    const parsedMap = await parseWikisourcePagesBatch(needsParseTitles);
+    parsedMap.forEach((val, key) => contentByTitle.set(key, val));
   }
 
   const chapters: BookChapter[] = [];
   spec.wikisourcePages.forEach((entry, idx) => {
-    const resolvedTitle = redirectMap.get(entry.page) || entry.page;
+    const nTitle = normMap.get(entry.page) || entry.page;
+    const resolvedTitle = redirectMap.get(nTitle) || nTitle;
     const body = contentByTitle.get(resolvedTitle) || contentByTitle.get(entry.page) || '';
     if (body.length > 40) {
       chapters.push({
@@ -670,8 +765,12 @@ export async function hydrateSingleWikisourceWork(hit: LiveWikisourceHit): Promi
   if (!res.ok) throw new Error('暂未能读取该篇正文');
   const data = await res.json();
   const page = data?.query?.pages?.[0];
-  const raw = page?.revisions?.[0]?.slots?.main?.content || page?.revisions?.[0]?.content || '';
-  const cleaned = cleanWikisourceWikitext(raw);
+  const raw = String(page?.revisions?.[0]?.slots?.main?.content || page?.revisions?.[0]?.content || '');
+  let cleaned = /<pages\b/i.test(raw) ? '' : cleanWikisourceWikitext(raw);
+  if (cleaned.length < 40) {
+    const parsed = await parseWikisourcePagesBatch([String(page?.title || hit.title)]);
+    cleaned = parsed.get(String(page?.title || hit.title)) || '';
+  }
   if (cleaned.length < 30) {
     throw new Error('该条目仅含目录索引，暂无独立正文段落');
   }
