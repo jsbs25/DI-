@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   BookOpen,
+  BookMarked,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -49,6 +50,12 @@ import { LibraryIntelligenceWorkspace } from './intel/LibraryIntelligenceWorkspa
 import type { ReaderFormat } from './one/engine/types.ts';
 import { importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { AppleSearchView } from './one/AppleSearchView.tsx';
+import { IslamicLibraryHall } from './one/IslamicLibraryHall.tsx';
+import {
+  ISLAMIC_OPEN_CLASSICS,
+  hydrateIslamicClassicBook,
+  type IslamicOpenClassic,
+} from './islamicOpenCatalog.ts';
 import { AppleGalleryBookCard, BookCover, CLOTH_PALETTES, hashTitle, LibraryBookCard } from './one/BookCover.tsx';
 import { Bookshelf, type BookshelfBook } from './one/OneBookshelf.tsx';
 import { BookImportModal } from './one/BookImportModal.tsx';
@@ -72,6 +79,7 @@ import {
   listPendingLocalImportSyncs,
   loadLocalBookBinary,
   removeLocalImportedBook,
+  saveLocalImportedBook,
   removePendingLocalImportSync,
   removeOfflineBookCache,
   saveDailyReadingGoalMinutes,
@@ -820,6 +828,33 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     return { indexed, skipped, failed };
   }, [books, shelfItems]);
 
+  // 打开伊斯兰开源经典（古兰经三语 / 六大圣训集 GitHub / HadeethEnc 中阿详解）：自动加入书架并直达 OneBookReader
+  const [hydratingIslamicId, setHydratingIslamicId] = useState<string | null>(null);
+  const handleOpenIslamicClassicBook = useCallback(
+    async (book: Book) => {
+      const ownedBook: Book = { ...book, ownerId: storageOwnerId };
+      try {
+        await saveLocalImportedBook(ownedBook, storageOwnerId);
+      } catch {}
+      setBooks((prev) => [ownedBook, ...prev.filter((b) => b.id !== ownedBook.id)]);
+      await openReader(ownedBook);
+    },
+    [openReader, storageOwnerId],
+  );
+  const handleQuickOpenIslamicClassic = useCallback(
+    async (classic: IslamicOpenClassic) => {
+      if (hydratingIslamicId) return;
+      setHydratingIslamicId(classic.id);
+      try {
+        const hydrated = await hydrateIslamicClassicBook(classic);
+        await handleOpenIslamicClassicBook(hydrated);
+      } finally {
+        setHydratingIslamicId(null);
+      }
+    },
+    [handleOpenIslamicClassicBook, hydratingIslamicId],
+  );
+
   // 点书直接进书库、用自己的阅读器打开（Boss 2026-12-14）：先导入书架再开阅读器，不嵌页不跳外站。
   const openExternalInReader = useCallback(async (record: ExternalRecord) => {
     setExternalOpenNotice(null);
@@ -827,6 +862,32 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     try {
       const result = await importExternalRecord(record);
       if (!result.ok || !result.book) {
+        // Fallback: if this is an open-access PDF/EPUB (e.g. IslamHouse / Archive.org), stream directly inside ONE Reader!
+        const directUrl = record.pdfUrl || record.epubUrl;
+        if (directUrl && /^https?:\/\//i.test(directUrl)) {
+          const isEpub = (record.format || '').toLowerCase() === 'epub' || /\.epub(\?|$)/i.test(directUrl);
+          const proxiedUrl = `/api/library/pdf-stream?url=${encodeURIComponent(directUrl)}&ext=${isEpub ? 'epub' : 'pdf'}`;
+          const directBook: Book = {
+            id: record.id || `open_${Date.now()}`,
+            title: record.title,
+            author: record.author || record.sourceName || '',
+            category: 'islamic_studies',
+            language: record.language || 'ar',
+            source: record.sourceName === 'Internet Archive' ? 'Internet Archive' : 'Open Access',
+            description: record.description || '',
+            coverImage: record.coverImage,
+            readProgress: 0,
+            chapters: [],
+            formatType: isEpub ? 'epub' : 'pdf',
+            epubUrl: proxiedUrl,
+            externalReadUrl: proxiedUrl,
+            sourceUrl: record.sourceUrl,
+            ownerId: storageOwnerId,
+          };
+          setBooks((prev) => [directBook, ...prev.filter((b) => b.id !== directBook.id)]);
+          await openReader(directBook);
+          return;
+        }
         if (result.officialUrl) {
           setExternalOpenNotice({
             title: record.title,
@@ -844,7 +905,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     } finally {
       setOpeningExternalId((cur) => (cur === record.id ? null : cur));
     }
-  }, [fetchLibraryData, openReader]);
+  }, [fetchLibraryData, openReader, storageOwnerId]);
 
   const handleCloudDownloadExternal = useCallback(async (record: ExternalRecord) => {
     setCloudDownloadingIds((prev) => new Set(prev).add(record.id));
@@ -1709,6 +1770,27 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <button
             type="button"
             onClick={() => {
+              setNavSection('islamic');
+              setTabletSidebarOpen(false);
+            }}
+            className={navItemCls(navSection === 'islamic')}
+          >
+            {navSection === 'islamic' && activeEdge}
+            <BookMarked
+              className={`w-4 h-4 shrink-0 ${
+                navSection === 'islamic' ? 'text-[var(--accent-brass)]' : 'opacity-70'
+              }`}
+            />
+            <span className="truncate flex-1 text-start">
+              {locale === 'en' ? 'Islamic Library' : locale === 'ar' ? 'المكتبة الإسلامية' : '伊斯兰典籍馆'}
+            </span>
+            <span className="atelier-mono text-[10px] text-[var(--accent-brass)]">
+              {ISLAMIC_OPEN_CLASSICS.length}+
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
               setNavSection('intelligence');
               setTabletSidebarOpen(false);
             }}
@@ -2481,6 +2563,60 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   })()}
                 </section>
 
+                {/* Featured Open Islamic Classics Strip right on Library Home */}
+                <section aria-label="伊斯兰典籍馆" className="space-y-4 pt-2">
+                  <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2.5">
+                    <div>
+                      <div className="atelier-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                        OPEN ISLAMIC CORPUS · GITHUB & GLOBAL ARCHIVES
+                      </div>
+                      <h2 className="mt-0.5 atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
+                        {locale === 'en' ? 'Islamic Classics Hall · Direct Read' : locale === 'ar' ? 'المكتبة الإسلامية المفتوحة' : '伊斯兰典籍馆 · 全球开源直读'}
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setNavSection('islamic')}
+                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-brass)] hover:opacity-80 transition-opacity cursor-pointer"
+                    >
+                      <span>{locale === 'en' ? 'Explore All (18+ & 160K Archive)' : '进入典籍馆（全本+16万馆藏）'}</span>
+                      <ChevronRight className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                    {ISLAMIC_OPEN_CLASSICS.slice(0, 6).map((classic) => {
+                      const busy = hydratingIslamicId === classic.id;
+                      return (
+                        <button
+                          key={classic.id}
+                          type="button"
+                          disabled={Boolean(hydratingIslamicId)}
+                          onClick={() => void handleQuickOpenIslamicClassic(classic)}
+                          className="one-quantum-card group flex items-center gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/90 p-3 text-left hover:border-[var(--accent-brass)]/50 transition-all cursor-pointer disabled:opacity-60"
+                        >
+                          <BookCover
+                            title={classic.language === 'ar' ? classic.titleAr : classic.title}
+                            author={classic.author}
+                            language={classic.language}
+                            size="xs"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                              {busy ? '正在同步全本…' : classic.sourceBadge}
+                            </div>
+                            <div className="mt-0.5 atelier-serif-zh text-[13.5px] font-medium text-[var(--ink-primary)] truncate group-hover:text-[var(--accent-brass)] transition-colors">
+                              {classic.title}
+                            </div>
+                            <div dir="rtl" className="atelier-arabic text-[12px] text-[var(--ink-stone)] truncate">
+                              {classic.titleAr}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
                 {/* Quiet Home Bookshelf Section Header */}
                 <div className="flex items-center justify-between pt-2">
                   <h2 className="atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
@@ -2803,6 +2939,17 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               </section>
             )}
 
+            {/* ---- VIEW 3.2: ISLAMIC CLASSICS & OPEN ARCHIVE HALL ---- */}
+            {navSection === 'islamic' && (
+              <IslamicLibraryHall
+                locale={locale}
+                onOpenClassicBook={handleOpenIslamicClassicBook}
+                onOpenExternalRecord={openExternalInReader}
+                onInspectExternalRecord={handleInspectExternalRecord}
+                openingExternalId={openingExternalId}
+              />
+            )}
+
             {/* ---- VIEW 3.5: ALL-BOOKS NOTES & HIGHLIGHTS HUB ---- */}
             {navSection === 'intelligence' && (
               <LibraryIntelligenceWorkspace
@@ -2844,11 +2991,13 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 onOpenExternalRecord={openExternalInReader}
                 onCloudDownloadExternal={handleCloudDownloadExternal}
                 onInspectExternalRecord={handleInspectExternalRecord}
+                onOpenIslamicClassic={handleOpenIslamicClassicBook}
+                onOpenIslamicHall={() => setNavSection('islamic')}
               />
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' ? null : loading ? (
+            {navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' || navSection === 'islamic' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-3 sm:gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">

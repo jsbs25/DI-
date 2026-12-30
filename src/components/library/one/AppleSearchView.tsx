@@ -1,9 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Clock, Search, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Clock, Loader2, Search, X } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import type { ExternalRecord } from '../ExternalBookSearch.tsx';
-import { AppleGalleryBookCard, LibraryBookCard } from './BookCover.tsx';
+import { AppleGalleryBookCard, BookCover, LibraryBookCard } from './BookCover.tsx';
 import type { LibraryLocale } from './libraryTypes.ts';
+import {
+  hydrateIslamicClassicBook,
+  matchIslamicClassics,
+  searchFederatedIslamicAll,
+  type IslamicOpenClassic,
+} from '../islamicOpenCatalog.ts';
 
 const RECENT_SEARCHES_KEY = 'one_library_apple_recent_searches_v1';
 const MAX_RECENT = 6;
@@ -100,6 +106,8 @@ export interface AppleSearchViewProps {
   onOpenExternalRecord: (record: ExternalRecord) => Promise<void>;
   onCloudDownloadExternal: (record: ExternalRecord) => Promise<void>;
   onInspectExternalRecord: (record: ExternalRecord) => void;
+  onOpenIslamicClassic?: (book: Book) => Promise<void> | void;
+  onOpenIslamicHall?: () => void;
 }
 
 export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
@@ -117,11 +125,14 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   onOpenExternalRecord,
   onCloudDownloadExternal,
   onInspectExternalRecord,
+  onOpenIslamicClassic,
+  onOpenIslamicHall,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [catalogResults, setCatalogResults] = useState<ExternalRecord[]>([]);
   const [searchingCatalog, setSearchingCatalog] = useState(false);
+  const [hydratingClassicId, setHydratingClassicId] = useState<string | null>(null);
 
   // Category browse sub-view when idle
   const [activeBrowseCat, setActiveBrowseCat] = useState<BrowseCategoryCard | null>(null);
@@ -148,8 +159,29 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
     });
   }, []);
 
-  // Local shelf matches (instant)
+  // Local shelf matches (instant) + Open Islamic Classics matches (0ms instant)
   const trimmedQuery = query.trim();
+  const matchedIslamicClassics = useMemo(
+    () => (trimmedQuery ? matchIslamicClassics(trimmedQuery) : []),
+    [trimmedQuery],
+  );
+  const handleReadIslamicClassic = useCallback(
+    async (classic: IslamicOpenClassic) => {
+      if (hydratingClassicId) return;
+      setHydratingClassicId(classic.id);
+      try {
+        const book = await hydrateIslamicClassicBook(classic);
+        if (onOpenIslamicClassic) {
+          await onOpenIslamicClassic(book);
+        } else {
+          onOpenShelfBook(book);
+        }
+      } finally {
+        setHydratingClassicId(null);
+      }
+    },
+    [hydratingClassicId, onOpenIslamicClassic, onOpenShelfBook],
+  );
   const matchedShelfBooks = useMemo(() => {
     if (!trimmedQuery) return [];
     const q = trimmedQuery.toLowerCase();
@@ -175,13 +207,14 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
       setSearchingCatalog(true);
       try {
         const enc = encodeURIComponent(trimmedQuery);
-        const [resLocal, resLive] = await Promise.allSettled([
+        const [resLocal, resLive, resIslamic] = await Promise.allSettled([
           fetch(`/api/library/resource-search?q=${enc}`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
             r.ok ? r.json() : null
           ),
           fetch(`/api/library/search?q=${enc}&limit=24`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
             r.ok ? r.json() : null
           ),
+          searchFederatedIslamicAll(trimmedQuery, { signal: ctrl.signal }),
         ]);
         if (cancelled) return;
 
@@ -196,15 +229,18 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             const norm = item.title.trim().toLowerCase();
             if (!norm || seenTitleKeys.has(norm) || shelfTitleSet.has(norm)) continue;
             seenTitleKeys.add(norm);
-            merged.push({ ...item, sourceName: '' });
+            merged.push({ ...item, sourceName: item.sourceName || '' });
           }
         };
 
+        if (resIslamic.status === 'fulfilled' && resIslamic.value?.remoteBooks) {
+          pushList(resIslamic.value.remoteBooks);
+        }
         if (resLocal.status === 'fulfilled' && resLocal.value?.results) pushList(resLocal.value.results);
         if (resLive.status === 'fulfilled' && resLive.value?.results) pushList(resLive.value.results);
 
-        setCatalogResults(merged.slice(0, 24));
-        if (merged.length > 0 || matchedShelfBooks.length > 0) {
+        setCatalogResults(merged.slice(0, 36));
+        if (merged.length > 0 || matchedShelfBooks.length > 0 || matchedIslamicClassics.length > 0) {
           recordSearchTerm(trimmedQuery);
         }
       } catch {
@@ -261,7 +297,8 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
     saveRecentSearches([]);
   };
 
-  const hasResults = matchedShelfBooks.length > 0 || catalogResults.length > 0;
+  const hasResults =
+    matchedShelfBooks.length > 0 || matchedIslamicClassics.length > 0 || catalogResults.length > 0;
 
   return (
     <div className="max-w-[1080px] mx-auto pt-2 pb-16 space-y-10">
@@ -342,6 +379,80 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
             </section>
           )}
 
+          {/* Group 1.5: Instant Full-Text Open Islamic Classics (AlQuran / GitHub Hadith-API / HadeethEnc) */}
+          {matchedIslamicClassics.length > 0 && (
+            <section className="space-y-4">
+              <div className="flex items-baseline justify-between border-b border-[var(--hairline)] pb-2.5">
+                <h2 className="atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
+                  {isEn ? 'Islamic Open Classics (Instant Full-Text)' : isAr ? 'المكتبة الإسلامية المفتوحة' : '伊斯兰开源原典 · 点击即刻全本阅读'}
+                </h2>
+                <div className="flex items-center gap-3">
+                  <span className="atelier-mono text-[11.5px] text-[var(--accent-brass)] tabular-nums">
+                    {matchedIslamicClassics.length}
+                  </span>
+                  {onOpenIslamicHall && (
+                    <button
+                      type="button"
+                      onClick={onOpenIslamicHall}
+                      className="text-[12px] text-[var(--accent-brass)] hover:underline cursor-pointer"
+                    >
+                      {isEn ? 'Open Hall →' : '进入典籍馆 →'}
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {matchedIslamicClassics.map((classic) => {
+                  const busy = hydratingClassicId === classic.id;
+                  return (
+                    <div
+                      key={classic.id}
+                      className="one-quantum-card flex gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3.5 hover:border-[var(--accent-brass)]/45 transition-all"
+                    >
+                      <button
+                        type="button"
+                        disabled={Boolean(hydratingClassicId)}
+                        onClick={() => void handleReadIslamicClassic(classic)}
+                        className="shrink-0 cursor-pointer"
+                      >
+                        <BookCover
+                          title={classic.language === 'ar' ? classic.titleAr : classic.title}
+                          author={classic.author}
+                          language={classic.language}
+                          size="sm"
+                        />
+                      </button>
+                      <div className="min-w-0 flex-1 flex flex-col justify-between">
+                        <div>
+                          <div className="atelier-mono text-[10px] text-[var(--accent-brass)]">
+                            {classic.sourceBadge} · {classic.sourceLabel}
+                          </div>
+                          <div className="mt-1 atelier-serif-zh text-[14.5px] font-medium text-[var(--ink-primary)] line-clamp-1">
+                            {classic.title}
+                          </div>
+                          <div dir="rtl" className="atelier-arabic text-[12.5px] text-[var(--ink-stone)] truncate">
+                            {classic.titleAr}
+                          </div>
+                        </div>
+                        <div className="mt-2 flex items-center justify-end">
+                          <button
+                            type="button"
+                            disabled={Boolean(hydratingClassicId)}
+                            onClick={() => void handleReadIslamicClassic(classic)}
+                            className="inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-3 py-1 text-[11.5px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] cursor-pointer disabled:opacity-50"
+                          >
+                            {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
+                            <span>{busy ? '同步中…' : '立即阅读'}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
           {/* Group 2: Full Catalog */}
           <section className="space-y-5">
             <div className="flex items-baseline justify-between border-b border-black/[0.07] dark:border-white/[0.08] pb-2.5">
@@ -409,7 +520,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                     onQueryChange('');
                     inputRef.current?.focus();
                   }}
-                  className="text-[13.5px] font-medium text-[#1D4ED8] dark:text-[#60A5FA] hover:underline"
+                  className="text-[13.5px] font-medium text-[var(--accent-brass)] hover:underline cursor-pointer"
                 >
                   {isEn ? 'Clear search' : isAr ? 'مسح البحث' : '清空搜索'}
                 </button>
