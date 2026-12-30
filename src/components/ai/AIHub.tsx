@@ -577,6 +577,109 @@ export const AIHub: React.FC<AIHubProps> = ({
 
   // Per-turn UI state
   const [engineMode, setEngineMode] = useState<HubEngineMode>('auto');
+  const [selectedModelId, setSelectedModelId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('one_ai_selected_model_v1') || 'one-frontier-auto';
+    } catch {
+      return 'one-frontier-auto';
+    }
+  });
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  const [customApiCfg, setCustomApiCfg] = useState<{ apiKey: string; baseUrl: string; model: string }>(() => {
+    try {
+      const raw = window.localStorage.getItem('one_ai_custom_api_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          apiKey: String(parsed?.apiKey || ''),
+          baseUrl: String(parsed?.baseUrl || 'https://openrouter.ai/api/v1'),
+          model: String(parsed?.model || 'deepseek/deepseek-r1-0528:free'),
+        };
+      }
+    } catch {}
+    return {
+      apiKey: '',
+      baseUrl: 'https://openrouter.ai/api/v1',
+      model: 'deepseek/deepseek-r1-0528:free',
+    };
+  });
+  const [customApiExpanded, setCustomApiExpanded] = useState(false);
+
+  const frontierModels = useMemo(
+    () => [
+      {
+        id: 'one-frontier-auto',
+        label: 'ONE Frontier Auto',
+        badgeZh: '免费+旗舰自动调度',
+        badgeEn: 'Auto Frontier',
+        descZh: '按任务难度自动融合 DeepSeek R1 / V3 / Gemini 2.5 / Qwen3 235B',
+        descEn: 'Auto-routes across DeepSeek R1/V3, Gemini 2.5 & Qwen3 235B',
+        defaultMode: 'auto' as HubEngineMode,
+      },
+      {
+        id: 'deepseek-r1-open',
+        label: 'DeepSeek R1 0528',
+        badgeZh: '免费深度推理',
+        badgeEn: 'Free Reasoning',
+        descZh: '长链推理、数学证明、复杂系统架构与难题拆解巅峰',
+        descEn: 'Long-chain reasoning, math & complex architecture',
+        defaultMode: 'think' as HubEngineMode,
+      },
+      {
+        id: 'deepseek-v3',
+        label: 'DeepSeek V3',
+        badgeZh: '免费旗舰主力',
+        badgeEn: 'Free Flagship',
+        descZh: '高情商对话、专业写作、全栈代码与高准确度问答',
+        descEn: 'Flagship general chat, writing & full-stack coding',
+        defaultMode: 'auto' as HubEngineMode,
+      },
+      {
+        id: 'gemini-2.5-pro',
+        label: 'Gemini 2.5 Pro',
+        badgeZh: '多模态视觉旗舰',
+        badgeEn: 'Multimodal Pro',
+        descZh: '超长上下文、题目截图精讲、联网研报与 PDF/视频理解',
+        descEn: 'Long context, vision, screenshot tutoring & live research',
+        defaultMode: 'research' as HubEngineMode,
+      },
+      {
+        id: 'qwen3-235b',
+        label: 'Qwen3 235B MoE',
+        badgeZh: '免费三语大师',
+        badgeEn: 'Free Trilingual',
+        descZh: '中文、阿拉伯语、英语深度精译与人文文学分析强项',
+        descEn: 'Frontier Chinese, Arabic & English linguistic mastery',
+        defaultMode: 'writing' as HubEngineMode,
+      },
+      {
+        id: 'llama-3.3-70b',
+        label: 'Llama 3.3 70B',
+        badgeZh: '免费极速毫秒',
+        badgeEn: 'Ultra Fast',
+        descZh: '超低延迟实时响应、头脑风暴与日常高频速答',
+        descEn: 'Sub-second low-latency responses & quick tasks',
+        defaultMode: 'fast' as HubEngineMode,
+      },
+    ],
+    [],
+  );
+
+  const activeFrontierModel = useMemo(
+    () => frontierModels.find((m) => m.id === selectedModelId) || frontierModels[0],
+    [frontierModels, selectedModelId],
+  );
+
+  const handleOpenLiveBrowserPane = useCallback(() => {
+    setRightFullscreen(false);
+    if (browserTabs.length === 0) {
+      const defaultUrl = 'https://www.bing.com';
+      setBrowserTabs([{ title: isZh ? '真浏览器 · 自由探索' : 'True Browser', url: defaultUrl, domain: 'bing.com' }]);
+      setBrowserActiveUrl(defaultUrl);
+    }
+    setRightPane('browser');
+    setRightOpen((v) => !(v && rightPane === 'browser'));
+  }, [browserTabs.length, isZh, rightPane]);
   const [nexusDispatch, setNexusDispatch] = useState<{
     grade: string;
     qualityScore: number;
@@ -1227,6 +1330,10 @@ export const AIHub: React.FC<AIHubProps> = ({
             prompt: effectivePromptForStream,
             history: priorHistory,
             mode: activeMode,
+            modelId: selectedModelId !== 'one-frontier-auto' ? selectedModelId : undefined,
+            apiKey: customApiCfg.apiKey.trim().length >= 12 ? customApiCfg.apiKey.trim() : undefined,
+            baseUrl: customApiCfg.apiKey.trim().length >= 12 && customApiCfg.baseUrl.trim() ? customApiCfg.baseUrl.trim() : undefined,
+            customModel: customApiCfg.apiKey.trim().length >= 12 && customApiCfg.model.trim() ? customApiCfg.model.trim() : undefined,
             webSearch: webSearchMode,
             lang: isZh ? 'zh' : 'en',
             voiceMode: Boolean(opts?.voiceMode),
@@ -2908,8 +3015,8 @@ export const AIHub: React.FC<AIHubProps> = ({
         </div>
       )}
 
-      {/* Sculpted Architectural Atelier Composer with Orbital Liquid Gold Beam */}
-      <div className="one-quantum-beam one-quantum-console rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/92 backdrop-blur-xl px-4 pt-3.5 pb-2.5 shadow-[0_20px_56px_rgba(0,0,0,0.36)] transition-all focus-within:border-[var(--accent-brass)]">
+      {/* Sculpted Apple Pro Native Frosted Vibrancy Composer */}
+      <div className="one-quantum-beam apple-pro-glass rounded-[22px] px-4 pt-3.5 pb-2.5 transition-all focus-within:border-[var(--accent-brass)]">
         {/* Attached Cross-Site @ Context Chips Row */}
         {attachedContexts.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5 px-0.5">
@@ -3563,59 +3670,144 @@ export const AIHub: React.FC<AIHubProps> = ({
 
       {/* Main Focused AI Column (relative so transparent bottom composer floats over full-height thread) */}
       <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
-        {/* Flagship Multi-Engine AI Command HUD Header */}
-        <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/92 backdrop-blur-xl px-4 sm:px-6 pt-[var(--one-safe-top)]">
-          <div className="flex min-w-0 items-center gap-2.5">
+        {/* Apple Pro Native Ultra-Clean Frosted Header (Breathable, Model Picker + True Browser + Study + Voice) */}
+        <header className="relative z-30 flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/85 backdrop-blur-2xl px-4 sm:px-6 pt-[var(--one-safe-top)]">
+          <div className="flex min-w-0 items-center gap-2">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
                 aria-label={isZh ? '返回首页' : 'Back home'}
                 title={isZh ? '返回首页' : 'Back home'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--hairline)] text-[var(--ink-stone)] transition-colors hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--hairline)] bg-[var(--bg-elevated)]/70 text-[var(--ink-stone)] transition-colors hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] cursor-pointer"
               >
-                <ArrowLeft className="h-4 w-4 stroke-[1.55]" />
+                <ArrowLeft className="h-4 w-4 stroke-[1.6]" />
               </button>
             )}
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]">
-                <Cpu className="h-3.5 w-3.5 stroke-[1.75]" />
-              </span>
-              <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] truncate">
-                {isZh ? 'ONE 智核中心' : 'ONE AI Studio'}
-              </span>
-              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 atelier-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--accent-brass)]">
+
+            {/* Apple-Native Frontier Model Selector Pill */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setModelPickerOpen((v) => !v)}
+                className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/85 px-3 text-[12.5px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/60 transition-all cursor-pointer"
+              >
                 <span className={`h-1.5 w-1.5 rounded-full ${isStreaming ? 'bg-[var(--accent-vermilion)] animate-pulse' : 'bg-[var(--accent-brass)]'}`} />
-                {engineMode === 'auto'
-                  ? 'NEURAL AUTO'
-                  : engineMode.toUpperCase()}
-              </span>
-              {engineMode !== 'auto' && (
-                <button
-                  type="button"
-                  onClick={() => setEngineMode('auto')}
-                  title={isZh ? '点击恢复自动意图调度' : 'Reset to Auto'}
-                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] px-2 text-[11px] text-[var(--accent-brass)] hover:opacity-85 transition-opacity cursor-pointer whitespace-nowrap"
-                >
-                  <span>
-                    {engineMode === 'fast'
-                      ? isZh ? '极速' : 'Fast'
-                      : engineMode === 'think'
-                        ? isZh ? '深思' : 'Think'
-                        : engineMode === 'research'
-                          ? isZh ? '研究' : 'Research'
-                          : engineMode === 'build'
-                            ? isZh ? '画布' : 'Code'
-                            : engineMode === 'draw'
-                              ? isZh ? '绘图' : 'Draw'
-                              : engineMode === 'council'
-                                ? isZh ? '议会' : 'Council'
-                                : engineMode === 'futures'
-                                  ? isZh ? '推演' : 'Futures'
-                                  : ''}
-                  </span>
-                  <X className="h-3 w-3 opacity-70" />
-                </button>
+                <span className="truncate max-w-[160px] sm:max-w-[210px]">
+                  {customApiCfg.apiKey.trim().length >= 12 ? customApiCfg.model || 'Custom Frontier' : activeFrontierModel.label}
+                </span>
+                <span className="hidden md:inline rounded-full bg-[var(--accent-brass-soft)] px-1.5 py-0.5 atelier-mono text-[9.5px] text-[var(--accent-brass)]">
+                  {customApiCfg.apiKey.trim().length >= 12 ? 'BYOK' : isZh ? activeFrontierModel.badgeZh : activeFrontierModel.badgeEn}
+                </span>
+                <ChevronDown className={`h-3.5 w-3.5 text-[var(--ink-stone)] transition-transform ${modelPickerOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {modelPickerOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setModelPickerOpen(false)} />
+                  <div className="apple-pro-glass absolute left-0 top-10 z-50 w-[320px] sm:w-[360px] rounded-[18px] p-2.5 space-y-1">
+                    <div className="px-2.5 py-1.5 flex items-center justify-between">
+                      <span className="atelier-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                        {isZh ? '前沿免费与旗舰模型矩阵' : 'FRONTIER MODEL MATRIX'}
+                      </span>
+                      <span className="atelier-mono text-[9.5px] text-[var(--ink-archive)]">FREE + PRO</span>
+                    </div>
+                    {frontierModels.map((m) => {
+                      const active = selectedModelId === m.id && customApiCfg.apiKey.trim().length < 12;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => {
+                            setSelectedModelId(m.id);
+                            setEngineMode(m.defaultMode);
+                            try {
+                              window.localStorage.setItem('one_ai_selected_model_v1', m.id);
+                            } catch {}
+                            setModelPickerOpen(false);
+                          }}
+                          className={`w-full rounded-[12px] px-3 py-2 text-left transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[var(--accent-brass-soft)] border border-[var(--accent-brass)]/45'
+                              : 'border border-transparent hover:bg-white/[0.05]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[12.5px] font-medium text-[var(--ink-primary)]">{m.label}</span>
+                            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 atelier-mono text-[9.5px] text-[var(--accent-brass)]">
+                              {isZh ? m.badgeZh : m.badgeEn}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-[var(--ink-stone)] leading-snug">
+                            {isZh ? m.descZh : m.descEn}
+                          </p>
+                        </button>
+                      );
+                    })}
+
+                    {/* Optional BYOK (OpenRouter Free / DeepSeek / OpenAI / Gemini) */}
+                    <div className="pt-1.5 mt-1 border-t border-[var(--hairline)]">
+                      <button
+                        type="button"
+                        onClick={() => setCustomApiExpanded((v) => !v)}
+                        className="w-full flex items-center justify-between rounded-[10px] px-3 py-1.5 text-[11.5px] text-[var(--ink-stone)] hover:text-[var(--accent-brass)] hover:bg-white/[0.04] cursor-pointer"
+                      >
+                        <span>{isZh ? '+ 接入自有 API Key（OpenRouter 免费 / DeepSeek / OpenAI）' : '+ Connect Own API Key (BYOK)'}</span>
+                        <ChevronDown className={`h-3.5 w-3.5 transition-transform ${customApiExpanded ? 'rotate-180' : ''}`} />
+                      </button>
+                      {customApiExpanded && (
+                        <div className="mt-2 px-2 pb-1 space-y-2">
+                          <input
+                            type="password"
+                            value={customApiCfg.apiKey}
+                            onChange={(e) => {
+                              const next = { ...customApiCfg, apiKey: e.target.value };
+                              setCustomApiCfg(next);
+                              try { window.localStorage.setItem('one_ai_custom_api_v1', JSON.stringify(next)); } catch {}
+                            }}
+                            placeholder="sk-or-... / sk-..."
+                            className="w-full rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-2.5 py-1.5 text-[11.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:border-[var(--accent-brass)] outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={customApiCfg.baseUrl}
+                            onChange={(e) => {
+                              const next = { ...customApiCfg, baseUrl: e.target.value };
+                              setCustomApiCfg(next);
+                              try { window.localStorage.setItem('one_ai_custom_api_v1', JSON.stringify(next)); } catch {}
+                            }}
+                            placeholder="https://openrouter.ai/api/v1"
+                            className="w-full rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-2.5 py-1.5 text-[11.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:border-[var(--accent-brass)] outline-none"
+                          />
+                          <input
+                            type="text"
+                            value={customApiCfg.model}
+                            onChange={(e) => {
+                              const next = { ...customApiCfg, model: e.target.value };
+                              setCustomApiCfg(next);
+                              try { window.localStorage.setItem('one_ai_custom_api_v1', JSON.stringify(next)); } catch {}
+                            }}
+                            placeholder="deepseek/deepseek-r1-0528:free"
+                            className="w-full rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] px-2.5 py-1.5 text-[11.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:border-[var(--accent-brass)] outline-none"
+                          />
+                          {customApiCfg.apiKey && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cleared = { apiKey: '', baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-r1-0528:free' };
+                                setCustomApiCfg(cleared);
+                                try { window.localStorage.setItem('one_ai_custom_api_v1', JSON.stringify(cleared)); } catch {}
+                              }}
+                              className="text-[11px] text-[var(--accent-vermilion)] hover:underline cursor-pointer"
+                            >
+                              {isZh ? '清除自有 Key，恢复内置免费旗舰' : 'Clear custom key'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -3625,7 +3817,21 @@ export const AIHub: React.FC<AIHubProps> = ({
               <JarvisSwitchButton lang={lang} compact />
             </span>
 
-            {/* Direct-Access Flagship Superpower Pills (No Longer Buried in Drawer!) */}
+            {/* True In-App Browser — Open to ALL Users! */}
+            <button
+              type="button"
+              onClick={handleOpenLiveBrowserPane}
+              title={isZh ? '在 AI 中心右侧直接打开真浏览器（面向所有用户开放）' : 'Open True In-App Browser'}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                rightOpen && rightPane === 'browser'
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)]'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--accent-brass)]" />
+              <span>{isZh ? '真浏览器' : 'Browser'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -3633,124 +3839,53 @@ export const AIHub: React.FC<AIHubProps> = ({
                 setRightPane('study');
                 setRightOpen((v) => !(v && rightPane === 'study'));
               }}
-              title={isZh ? '剑桥英语伴学工作台（分屏打开作业 + ⌘V 截屏精讲 + 闪卡）' : 'AI Study Copilot'}
-              className={`inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+              title={isZh ? '剑桥英语伴学工作台' : 'AI Study Copilot'}
+              className={`hidden sm:inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[11.5px] font-medium transition-all cursor-pointer whitespace-nowrap ${
                 rightOpen && rightPane === 'study'
                   ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
-                  : 'border-[var(--accent-brass)]/45 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] hover:border-[var(--accent-brass)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)]'
               }`}
             >
               <GraduationCap className="h-3.5 w-3.5 shrink-0" />
-              <span>{isZh ? '伴学工作台' : 'Study'}</span>
+              <span>{isZh ? '伴学台' : 'Study'}</span>
             </button>
 
             <button
               type="button"
               onClick={openVoiceChat}
               title={isZh ? '启动实时沉浸语音对话舱' : 'Hands-free Live Voice'}
-              className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-2.5 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)] transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden md:inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)] transition-all cursor-pointer whitespace-nowrap"
             >
               <AudioLines className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
               <span>{isZh ? '语音舱' : 'Voice'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setRightFullscreen(false);
-                setRightPane('graph');
-                setRightOpen((v) => !(v && rightPane === 'graph'));
-              }}
-              title={isZh ? '打开认知记忆星图' : 'Cognitive Memory Graph'}
-              className={`hidden md:inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                rightOpen && rightPane === 'graph'
-                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
-                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)]'
-              }`}
-            >
-              <Brain className="h-3.5 w-3.5" />
-              <span>{isZh ? '记忆星图' : 'Memory'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setRightFullscreen(false);
-                setRightPane('refinery');
-                setRightOpen((v) => !(v && rightPane === 'refinery'));
-              }}
-              title={isZh ? '智核群落与开发工坊' : 'Token Foundry & Citizens'}
-              className={`hidden lg:inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                rightOpen && rightPane === 'refinery'
-                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
-                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)]'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>{isZh ? '智核群落' : 'Society'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setWebSearchMode((prev) => (prev === 'auto' ? 'always' : prev === 'always' ? 'off' : 'auto'))
-              }
-              title={isZh ? '切换联网检索策略（自动 / 强制联网 / 离线）' : 'Toggle Web Search'}
-              className={`hidden sm:inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] transition-colors cursor-pointer whitespace-nowrap ${
-                webSearchMode === 'always'
-                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
-                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Globe className="h-3.5 w-3.5" />
-              <span>
-                {webSearchMode === 'always'
-                  ? isZh ? '强制联网' : 'Web On'
-                  : webSearchMode === 'off'
-                    ? isZh ? '离线' : 'Offline'
-                    : isZh ? '联网自动' : 'Web Auto'}
-              </span>
-            </button>
-
-            {(browserTabs.length > 0 || artifacts.length > 0) && (
+            {artifacts.length > 0 && (
               <button
                 type="button"
                 onClick={() => {
                   setRightFullscreen(false);
-                  setRightPane(artifacts.length > 0 ? 'artifact' : 'browser');
+                  setRightPane('artifact');
                   setRightOpen(true);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] px-2.5 text-[12px] text-[var(--accent-brass)] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] px-3 text-[11.5px] text-[var(--accent-brass)] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <Code2 className="h-3.5 w-3.5 stroke-[1.6]" />
-                <span>{artifacts.length > 0 ? (isZh ? '画布' : 'Canvas') : (isZh ? '网页' : 'Web')}</span>
+                <span>{isZh ? '画布' : 'Canvas'}</span>
               </button>
             )}
 
             {!isEmptyState && (
-              <>
-                <button
-                  type="button"
-                  onClick={handleExportMarkdown}
-                  title={isZh ? '导出对话为 Markdown (.md)' : 'Export conversation (.md)'}
-                  aria-label={isZh ? '导出对话为 Markdown' : 'Export conversation as Markdown'}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <FileDown className="h-3.5 w-3.5 stroke-[1.5]" />
-                  <span className="hidden xl:inline">{isZh ? '导出' : 'Export'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleNewSession}
-                  title={isZh ? '新建对话' : 'New chat'}
-                  aria-label={isZh ? '新建对话' : 'New chat'}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] px-2.5 text-[12px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <SquarePen className="h-3.5 w-3.5 stroke-[1.5]" />
-                  <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={handleNewSession}
+                title={isZh ? '新建对话' : 'New chat'}
+                aria-label={isZh ? '新建对话' : 'New chat'}
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 text-[11.5px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <SquarePen className="h-3.5 w-3.5 stroke-[1.5]" />
+                <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
+              </button>
             )}
 
             <button
@@ -3758,9 +3893,9 @@ export const AIHub: React.FC<AIHubProps> = ({
               onClick={() => setHistoryOpen(true)}
               title={isZh ? '历史对话与全部内核工具' : 'History & Tools'}
               aria-label={isZh ? '历史记录与隐藏能力' : 'History & Capabilities'}
-              className="inline-flex h-8 w-8 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-[7px] border border-[var(--hairline)] text-[12px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 w-8 sm:w-auto sm:px-3 items-center justify-center gap-1.5 rounded-full border border-[var(--hairline)] bg-[var(--bg-elevated)]/70 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <PanelLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5 stroke-[1.5]" />
+              <PanelLeft className="h-3.5 w-3.5 stroke-[1.5]" />
               <span className="hidden sm:inline">{isZh ? '历史' : 'History'}</span>
             </button>
           </div>
@@ -3900,40 +4035,42 @@ export const AIHub: React.FC<AIHubProps> = ({
                 </p>
               </div>
 
-              {/* 7-Engine Direct Mode Selector Matrix */}
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-1.5">
-                {(
-                  [
-                    { id: 'auto' as HubEngineMode, zh: '智能调度', en: 'Auto', icon: Zap },
-                    { id: 'think' as HubEngineMode, zh: '深度推理 S2', en: 'Deep Think', icon: Brain },
-                    { id: 'research' as HubEngineMode, zh: '全网研究', en: 'Research', icon: Globe },
-                    { id: 'build' as HubEngineMode, zh: '代码画布', en: 'Code Canvas', icon: Code2 },
-                    { id: 'draw' as HubEngineMode, zh: '视觉绘图', en: 'Studio Draw', icon: Palette },
-                    { id: 'council' as HubEngineMode, zh: '智核议会', en: 'Council', icon: Users },
-                    { id: 'futures' as HubEngineMode, zh: '未来推演', en: 'Futures', icon: GitBranch },
-                  ] as const
-                ).map((item) => {
-                  const Icon = item.icon;
-                  const active = engineMode === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => {
-                        setEngineMode(item.id);
-                        window.requestAnimationFrame(() => inputRef.current?.focus());
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px] transition-all cursor-pointer ${
-                        active
-                          ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium shadow-[0_0_24px_rgba(201,164,107,0.28)]'
-                          : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/55 hover:text-[var(--accent-brass)]'
-                      }`}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span>{isZh ? item.zh : item.en}</span>
-                    </button>
-                  );
-                })}
+              {/* Apple macOS Native Segmented 7-Engine Control */}
+              <div className="mt-6 flex justify-center">
+                <div className="apple-pro-segmented inline-flex flex-wrap items-center justify-center gap-1 rounded-full p-1">
+                  {(
+                    [
+                      { id: 'auto' as HubEngineMode, zh: '智能调度', en: 'Auto', icon: Zap },
+                      { id: 'think' as HubEngineMode, zh: '深度推理', en: 'Think', icon: Brain },
+                      { id: 'research' as HubEngineMode, zh: '全网研究', en: 'Research', icon: Globe },
+                      { id: 'build' as HubEngineMode, zh: '代码画布', en: 'Canvas', icon: Code2 },
+                      { id: 'draw' as HubEngineMode, zh: '视觉绘图', en: 'Draw', icon: Palette },
+                      { id: 'council' as HubEngineMode, zh: '智核议会', en: 'Council', icon: Users },
+                      { id: 'futures' as HubEngineMode, zh: '未来推演', en: 'Futures', icon: GitBranch },
+                    ] as const
+                  ).map((item) => {
+                    const Icon = item.icon;
+                    const active = engineMode === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setEngineMode(item.id);
+                          window.requestAnimationFrame(() => inputRef.current?.focus());
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium shadow-[0_2px_14px_rgba(212,176,122,0.35)]'
+                            : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <span>{isZh ? item.zh : item.en}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Sculpted Quantum Glass Composer */}
@@ -3960,7 +4097,7 @@ export const AIHub: React.FC<AIHubProps> = ({
                       key={starter.id}
                       type="button"
                       onClick={() => void handleSend(starterPrompt, { modeOverride: starter.mode })}
-                      className="one-quantum-card group relative flex flex-col justify-between rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/82 backdrop-blur-xl p-4 text-left transition-all duration-200 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer"
+                      className="one-quantum-card apple-pro-card group relative flex flex-col justify-between rounded-[18px] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="inline-flex items-center gap-2">
@@ -3988,6 +4125,13 @@ export const AIHub: React.FC<AIHubProps> = ({
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
                   {
+                    id: 'ws_browser',
+                    icon: Globe,
+                    label: isZh ? '真浏览器分屏' : 'True Browser',
+                    sub: isZh ? '全员开放 · 边逛边问' : 'Open to all · Side-by-side',
+                    onClick: () => handleOpenLiveBrowserPane(),
+                  },
+                  {
                     id: 'ws_study',
                     icon: GraduationCap,
                     label: isZh ? '剑桥英语伴学台' : 'Study Copilot',
@@ -4013,17 +4157,6 @@ export const AIHub: React.FC<AIHubProps> = ({
                     onClick: () => {
                       setRightFullscreen(false);
                       setRightPane('graph');
-                      setRightOpen(true);
-                    },
-                  },
-                  {
-                    id: 'ws_foundry',
-                    icon: Users,
-                    label: isZh ? '智核群落工坊' : 'AI Citizen Foundry',
-                    sub: isZh ? '点名专属专家公民' : 'Summon specialists',
-                    onClick: () => {
-                      setRightFullscreen(false);
-                      setRightPane('refinery');
                       setRightOpen(true);
                     },
                   },

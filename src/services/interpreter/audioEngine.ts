@@ -498,9 +498,13 @@ export class InterpreterAudioEngine {
   private speechRecResultOffset = 0;
   private speechRecLatestResultCount = 0;
   private speculativeTimer: ReturnType<typeof setTimeout> | null = null;
+  private speechEndFlushTimer: ReturnType<typeof setTimeout> | null = null;
+  private instantTurboMode = true;
   private lastSpeculativeText = '';
   private lastSpeculativeSentText = '';
   private lastSpeculativeSentAt = 0;
+  private lastTurboCommittedText = '';
+  private lastTurboCommittedAt = 0;
   private lastAuthoritativeDeltaAt = 0;
 
   // F2：已降级为纯文本模式的通道（服务端无语音 Key）——这些通道不再上行音频。
@@ -514,6 +518,10 @@ export class InterpreterAudioEngine {
   constructor(callbacks: InterpreterEngineCallbacks, initialControls: AudioControlState) {
     this.callbacks = callbacks;
     this.audioControls = { ...initialControls };
+  }
+
+  public setInstantTurboMode(enabled: boolean) {
+    this.instantTurboMode = Boolean(enabled);
   }
 
   public updateTranslationPreferences(prefs: {
@@ -1818,6 +1826,8 @@ export class InterpreterAudioEngine {
             this.speechRecResultOffset = this.speechRecLatestResultCount;
             if (this.speculativeTimer) clearTimeout(this.speculativeTimer);
             this.speculativeTimer = null;
+            if (this.speechEndFlushTimer) clearTimeout(this.speechEndFlushTimer);
+            this.speechEndFlushTimer = null;
           }
           this.callbacks.onSegmentFinalized(normalizedSegment, {
             sequenceNumber: typeof msg.sequenceNumber === 'number' ? msg.sequenceNumber : undefined,
@@ -2376,6 +2386,69 @@ export class InterpreterAudioEngine {
   }
 
   /**
+   * Instant post-speech turbo flush: the exact moment the speaker finishes speaking
+   * (SpeechRecognition isFinal OR 340ms micro-pause), immediately cancels debounce and
+   * fires 0ms urgent preview + instant universal translation + TTS commit!
+   */
+  private flushSpeculativeInstant(cleanText: string, advanceOffsetTo?: number) {
+    const clean = cleanText.trim();
+    if (this.intentionalStop || this.capturePaused || clean.length < 2) return;
+    if (Date.now() - this.lastAuthoritativeDeltaAt < 500) return;
+
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    if (this.speculativeTimer) {
+      clearTimeout(this.speculativeTimer);
+      this.speculativeTimer = null;
+    }
+    if (this.speechEndFlushTimer) {
+      clearTimeout(this.speechEndFlushTimer);
+      this.speechEndFlushTimer = null;
+    }
+
+    const previewChannel: 'AUTO' | 'A' | 'B' =
+      this.activeChannel === 'A' || this.activeChannel === 'B' ? this.activeChannel : 'AUTO';
+    const commitDir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+    const ch = this.channelTargets[commitDir];
+
+    if (clean !== this.lastSpeculativeSentText) {
+      try {
+        ws.send(JSON.stringify({ type: 'interim.preview', channel: previewChannel, text: clean, urgent: true }));
+        this.lastSpeculativeSentText = clean;
+        this.lastSpeculativeSentAt = Date.now();
+      } catch {}
+    }
+
+    if (
+      this.instantTurboMode &&
+      (clean !== this.lastTurboCommittedText || Date.now() - this.lastTurboCommittedAt > 3500)
+    ) {
+      this.lastTurboCommittedText = clean;
+      this.lastTurboCommittedAt = Date.now();
+      if (typeof advanceOffsetTo === 'number' && advanceOffsetTo > this.speechRecResultOffset) {
+        this.speechRecResultOffset = advanceOffsetTo;
+      }
+      this.lastSpeculativeText = '';
+      this.lastSpeculativeSentText = '';
+      try {
+        ws.send(
+          JSON.stringify({
+            type: 'text.translate',
+            channel: commitDir,
+            text: clean,
+            sourceLanguage: ch.sourceLanguage,
+            targetLanguage: ch.targetLanguage,
+            speakerId: ch.speakerId,
+            speakerLabel: ch.speakerLabel,
+            speakAudio: Boolean(this.audioControls.autoPlay && !this.audioControls.muted),
+          }),
+        );
+      } catch {}
+    }
+  }
+
+  /**
    * Browser-native interim ASR accelerator for true simultaneous translate-while-speaking:
    * Captures spoken words immediately as they leave the user's mouth and streams `interim.preview`
    * to the server, which translates token-by-token (~140ms) bound to the channel's real `activeSegmentId`.
@@ -2408,27 +2481,56 @@ export class InterpreterAudioEngine {
 
         // Read ONLY results from the current active turn (`speechRecResultOffset..total`)
         let liveText = '';
+        let hasFinalSegment = false;
         for (let i = this.speechRecResultOffset; i < total; i++) {
           liveText += event.results[i]?.[0]?.transcript || '';
+          if (event.results[i]?.isFinal) hasFinalSegment = true;
         }
         const clean = liveText.trim();
-        if (clean.length < 2 || clean === this.lastSpeculativeText) return;
+        if (clean.length < 2) return;
+        const isSameText = clean === this.lastSpeculativeText;
         this.lastSpeculativeText = clean;
 
-        const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
-        const ch = this.channelTargets[dir];
-        this.callbacks.onPartial({
-          segmentId: 'spec_live',
-          channel: dir,
-          speakerId: ch.speakerId,
-          speakerLabel: ch.speakerLabel,
-          sourceText: clean,
-          translatedText: '',
-          sourceLanguage: ch.sourceLanguage,
-          targetLanguage: ch.targetLanguage,
-        });
+        if (!isSameText) {
+          const dir: 'A' | 'B' = this.activeChannel === 'B' ? 'B' : 'A';
+          const ch = this.channelTargets[dir];
+          this.callbacks.onPartial({
+            segmentId: 'spec_live',
+            channel: dir,
+            speakerId: ch.speakerId,
+            speakerLabel: ch.speakerLabel,
+            sourceText: clean,
+            translatedText: '',
+            sourceLanguage: ch.sourceLanguage,
+            targetLanguage: ch.targetLanguage,
+          });
+        }
 
-        this.scheduleSpeculativeTranslationPreview();
+        if (this.speechEndFlushTimer) {
+          clearTimeout(this.speechEndFlushTimer);
+          this.speechEndFlushTimer = null;
+        }
+
+        // Instant zero-wait commit the millisecond SpeechRecognition marks the utterance final!
+        if (hasFinalSegment && this.instantTurboMode) {
+          this.flushSpeculativeInstant(clean, total);
+          return;
+        }
+
+        if (!isSameText) {
+          this.scheduleSpeculativeTranslationPreview();
+        }
+
+        // Snappy 340ms post-speech micro-pause flush: translates right after speaker finishes!
+        if (this.instantTurboMode) {
+          const capturedTotal = total;
+          this.speechEndFlushTimer = setTimeout(() => {
+            this.speechEndFlushTimer = null;
+            if (this.lastSpeculativeText.trim() === clean) {
+              this.flushSpeculativeInstant(clean, capturedTotal);
+            }
+          }, 340);
+        }
       };
 
       rec.onend = () => {
@@ -2464,6 +2566,10 @@ export class InterpreterAudioEngine {
     if (this.speculativeTimer) {
       clearTimeout(this.speculativeTimer);
       this.speculativeTimer = null;
+    }
+    if (this.speechEndFlushTimer) {
+      clearTimeout(this.speechEndFlushTimer);
+      this.speechEndFlushTimer = null;
     }
     if (this.speechRec) {
       const rec = this.speechRec;

@@ -8,15 +8,15 @@ export interface OpenRouterChatMessage {
 }
 
 const FREE_MODELS = [
-  // 免费额度内优先最强的免费模型，失败再逐个回退到轻量快模型
+  // 全球最强免费前沿模型梯度（严格只调用 :free / openrouter/free，零扣费）
+  'deepseek/deepseek-r1-0528:free',
   'deepseek/deepseek-chat-v3-0324:free',
   'qwen/qwen3-235b-a22b:free',
+  'google/gemini-2.5-pro-exp-03-25:free',
+  'nvidia/llama-3.1-nemotron-ultra-253b-v1:free',
   'meta-llama/llama-3.3-70b-instruct:free',
+  'mistralai/mistral-small-3.1-24b-instruct:free',
   'openrouter/free',
-  'google/gemma-4-31b-it:free',
-  'nvidia/nemotron-3.5-lightning:free',
-  'baidu/ernie-5.5-flash-preview:free',
-  'inclusionai/ling-3.2-flash:free',
 ];
 
 export async function openrouterFreeChat(opts: {

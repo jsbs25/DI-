@@ -182,6 +182,7 @@ interface IncomingWsPacket {
   sourceLanguage?: string;
   speakerId?: string;
   speakerLabel?: string;
+  urgent?: boolean;
   voiceName?: string;
   preferProvider?: 'auto' | 'openai' | 'gemini' | 'fallback';
   tone?: InterpreterTone;
@@ -818,6 +819,7 @@ export function attachInterpreterWs(
       text: string,
       epoch: number,
       sourceLanguage = ch.sourceLanguage,
+      urgent = false,
     ) => {
       if (
         socketClosed ||
@@ -831,7 +833,7 @@ export function attachInterpreterWs(
       }
       const clean = String(text || '').trim().slice(0, 420);
       if (clean.length < 2) return;
-      ch.simultaneousPreview?.push(clean, sourceLanguage || ch.sourceLanguage || 'auto');
+      ch.simultaneousPreview?.push(clean, sourceLanguage || ch.sourceLanguage || 'auto', urgent);
     };
 
     const invalidateFallbackPreview = (ch: ChannelState) => {
@@ -909,6 +911,7 @@ export function attachInterpreterWs(
       rawText: string,
       deltaText: string,
       requestedDir?: 'A' | 'B' | null,
+      urgent = false,
     ) => {
       const cleanPreview = String(rawText || '').trim().slice(0, 420);
       if (cleanPreview.length < 2) return;
@@ -947,7 +950,7 @@ export function attachInterpreterWs(
         speakerId: ch.speakerId,
         speakerLabel: ch.speakerLabel,
       });
-      scheduleFallbackPreview(ch, normFull, ch.epoch, sourceLanguage);
+      scheduleFallbackPreview(ch, normFull, ch.epoch, sourceLanguage, urgent);
     };
 
     const ensureParallelAsrSession = () => {
@@ -2957,7 +2960,7 @@ export function attachInterpreterWs(
         const cleanPreview = String(pkt.text || '').trim().slice(0, 420);
         if (cleanPreview.length < 2 || isLiveRecentlyActive()) return;
         const requestedDir: 'A' | 'B' | null = pkt.channel === 'A' || pkt.channel === 'B' ? pkt.channel : null;
-        handleSimultaneousLiveTranscript(cleanPreview, cleanPreview, requestedDir);
+        handleSimultaneousLiveTranscript(cleanPreview, cleanPreview, requestedDir, Boolean(pkt.urgent));
         return;
       }
 

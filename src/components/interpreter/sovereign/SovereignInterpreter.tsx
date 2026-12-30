@@ -45,6 +45,7 @@ import {
   Wifi,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import type { Language } from '../../../types/index.ts';
 import type {
@@ -210,6 +211,19 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
   const [coreMode, setCoreMode] = useState<SovereignCoreMode>('realtime');
   const [simpleMode, setSimpleMode] = useState<boolean>(true);
   const [faceToFaceMode, setFaceToFaceMode] = useState<boolean>(false);
+  const [instantTurbo, setInstantTurbo] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('one_interpreter_instant_turbo') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    engineRef.current?.setInstantTurboMode(instantTurbo);
+    try {
+      window.localStorage.setItem('one_interpreter_instant_turbo', instantTurbo ? '1' : '0');
+    } catch {}
+  }, [instantTurbo]);
   const [activeChannel, setActiveChannel] = useState<'A' | 'B' | 'AUTO'>('AUTO');
   const [moreMenuOpen, setMoreMenuOpen] = useState<boolean>(false);
   const [glossaryOpen, setGlossaryOpen] = useState<boolean>(false);
@@ -2131,6 +2145,7 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
         buildAudioControls(),
       );
 
+      engine.setInstantTurboMode(instantTurbo);
       engine.updateTranslationPreferences({
         tone,
         glossary: glossary.slice(0, 24).map((g) => ({ source: g.source, target: g.target })),
@@ -3518,8 +3533,21 @@ export const SovereignInterpreter: React.FC<SovereignInterpreterProps> = ({
             </div>
           </div>
 
-          {/* Right: Clean Audio Output + More Icon */}
-          <div className="flex items-center gap-1 shrink-0 justify-self-end">
+          {/* Right: Instant Turbo Toggle + Clean Audio Output + More Icon */}
+          <div className="flex items-center gap-1.5 shrink-0 justify-self-end">
+            <button
+              type="button"
+              onClick={() => setInstantTurbo((v) => !v)}
+              title={instantTurbo ? '瞬译极速已开启：说完立即 0ms 触发翻译与朗读' : '点击开启瞬译极速模式'}
+              className={`hidden sm:inline-flex h-8 items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-all cursor-pointer whitespace-nowrap ${
+                instantTurbo
+                  ? 'border-[var(--accent-brass)]/55 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/70 text-[var(--ink-stone)] hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Zap className="w-3 h-3 shrink-0" />
+              <span>{instantTurbo ? (lang === 'en' ? 'Turbo' : '瞬译极速') : (lang === 'en' ? 'Balanced' : '均衡')}</span>
+            </button>
             {effectiveOffline && (
               <span
                 title={copy.offlineReady}

@@ -89,7 +89,7 @@ export class SimultaneousPreviewScheduler {
    * Push the latest cumulative spoken hypothesis for the active turn.
    * Safe to call on every ASR / SpeechRecognition partial event (10-30x/sec).
    */
-  public push(text: string, sourceLanguage = 'auto'): void {
+  public push(text: string, sourceLanguage = 'auto', urgent = false): void {
     if (this.disposed) return;
     const clean = String(text || '').trim().slice(0, 420);
     if (clean.length < 2) return;
@@ -133,7 +133,7 @@ export class SimultaneousPreviewScheduler {
       return;
     }
 
-    const delayMs = this.computeNextDelayMs();
+    const delayMs = urgent ? 0 : this.computeNextDelayMs();
     this.scheduleNext(delayMs);
   }
 

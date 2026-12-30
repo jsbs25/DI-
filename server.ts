@@ -596,8 +596,16 @@ function getAuthUser(req: express.Request) {
 // iframe 类接口未登录回中文提示页；JSON 接口回 401 JSON。
 function browserSessionKey(req: express.Request): string | undefined {
   const user = getSessionUser(req) as any;
-  if (!user) return undefined;
-  return String(user.id || user.memberNumber || user.earthId || 'member');
+  if (user) {
+    return String(user.id || user.memberNumber || user.earthId || 'member');
+  }
+  // Open true browser to all visitors using a deterministic per-IP guest isolation bucket
+  const rawIp = String(req.headers['x-forwarded-for'] || req.ip || 'guest')
+    .split(',')[0]
+    .trim()
+    .replace(/[^a-zA-Z0-9._:-]/g, '')
+    .slice(0, 48);
+  return `guest_${rawIp || 'anon'}`;
 }
 
 function requireBrowserUserHtml(req: express.Request, res: express.Response): boolean {

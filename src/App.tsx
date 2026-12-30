@@ -1256,14 +1256,7 @@ export default function App() {
         };
   const mobileSubpageTitle = mobileSubpageTitleMap[currentTab] || currentTab;
 
-  // 2026-12-13 浏览器只供 001/002：普通人直达 /web 回庭院，不显示入口。
-  // 必须放在 brand/Boss 条件 return 之前：hooks 顺序不能随登录态变化，
-  // 否则 Boss 登录瞬间 hook 数量变化，整页进错误边界（2026-12-13 截图）。
-  useEffect(() => {
-    if (currentTab === 'one-web' && authChecked && !(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')) {
-      setCurrentTab('globe');
-    }
-  }, [currentTab, authChecked, currentUser]);
+  // 2026-12-30 真浏览器对所有用户全面开放（同时完整保留 Boss 00001 与 00001/00002 私人空间权限）。
 
   // 2026-12-11 全开放定版：取消钥匙码门禁，未登录也能浏览全站；登录只在点 logo 后
   // 的私人空间入口（AuthModal 薄层）发生。brand 页例外保留。
@@ -1366,7 +1359,7 @@ export default function App() {
         flushTop
         wifeNames={currentUser?.memberNumber === '00002'}
         hideCommunication={!currentUser}
-        hideBrowser={!(currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002')}
+        hideBrowser={false}
       />
       </Suspense>
 
@@ -1743,15 +1736,15 @@ export default function App() {
         )}
         {currentTab === 'one-search' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} canUseBrowser={currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002'} onNavigateTab={navigateToTab} />
+            <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} canUseBrowser={true} onNavigateTab={navigateToTab} />
           </div>
         )}
         {currentTab === 'one-search-results' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <SearchResultsPage searchId={decodeURIComponent(window.location.pathname.replace(/\/+$/, '').split('/').pop() || '')} lang={lang} canUseBrowser={currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002'} onNavigateTab={navigateToTab} />
+            <SearchResultsPage searchId={decodeURIComponent(window.location.pathname.replace(/\/+$/, '').split('/').pop() || '')} lang={lang} canUseBrowser={true} onNavigateTab={navigateToTab} />
           </div>
         )}
-        {currentTab === 'one-web' && (currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002') && (
+        {currentTab === 'one-web' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <OneWebPage lang={lang} onNavigateTab={navigateToTab} />
           </div>

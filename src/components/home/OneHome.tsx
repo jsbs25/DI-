@@ -489,7 +489,8 @@ export const OneHome: React.FC<Props> = ({
     onSelectTab(hit.module);
   };
 
-  const canUseBrowser = currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002';
+  // True in-app browser is now unlocked for ALL users (Boss 00001 & couple private spaces remain intact)
+  const canUseBrowser = true;
 
   return (
     <div
@@ -577,7 +578,7 @@ export const OneHome: React.FC<Props> = ({
           <div ref={commandBoxRef} className="relative mt-4 sm:mt-5 w-full max-w-[740px]">
             <form
               onSubmit={handleCommandSubmit}
-              className="one-quantum-beam one-quantum-console flex items-center gap-2.5 rounded-[14px] border border-[var(--accent-brass)]/40 bg-[var(--bg-elevated)]/92 backdrop-blur-2xl pl-4 pr-2 py-2.5 shadow-[0_24px_70px_rgba(0,0,0,0.45)] focus-within:border-[var(--accent-brass)] transition-all"
+              className="one-quantum-beam apple-pro-glass flex items-center gap-2.5 rounded-[18px] pl-4 pr-2 py-2.5 focus-within:border-[var(--accent-brass)] transition-all"
             >
               <Search className="h-4 w-4 shrink-0 text-[var(--accent-brass)]" aria-hidden="true" />
               <input
@@ -627,13 +628,13 @@ export const OneHome: React.FC<Props> = ({
                 },
                 {
                   id: 'p_draw',
-                  label: isEn ? 'AI Studio Draw' : '视觉绘图',
-                  icon: Palette,
-                  onClick: () => launchAiWithMode('draw'),
+                  label: isEn ? 'True Browser' : '真浏览器',
+                  icon: Globe2,
+                  onClick: () => onSelectTab('one-web'),
                 },
                 {
                   id: 'p_interpret',
-                  label: isEn ? 'Live Interpreter' : '立即同声传译',
+                  label: isEn ? 'Live Interpreter' : '瞬译同传',
                   icon: AudioLines,
                   onClick: () => onSelectTab('interpreter'),
                 },
@@ -753,7 +754,7 @@ export const OneHome: React.FC<Props> = ({
             tabIndex={0}
             onClick={() => onSelectTab('aihub')}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTab('aihub'); } }}
-            className="one-quantum-card group relative lg:col-span-7 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[184px]"
+            className="one-quantum-card apple-pro-card group relative lg:col-span-7 overflow-hidden rounded-[20px] p-5 text-left transition-all duration-300 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[184px]"
           >
             {/* Ambient Neural Constellation Graphic */}
             <svg
@@ -828,7 +829,7 @@ export const OneHome: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onSelectTab('interpreter')}
-            className="one-quantum-card group relative lg:col-span-5 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[184px]"
+            className="one-quantum-card apple-pro-card group relative lg:col-span-5 overflow-hidden rounded-[20px] p-5 text-left transition-all duration-300 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[184px]"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -875,7 +876,7 @@ export const OneHome: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onSelectTab('library')}
-            className="one-quantum-card group relative lg:col-span-5 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[180px]"
+            className="one-quantum-card apple-pro-card group relative lg:col-span-5 overflow-hidden rounded-[20px] p-5 text-left transition-all duration-300 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[180px]"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -920,7 +921,7 @@ export const OneHome: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => onSelectTab('arabic-learning')}
-            className="one-quantum-card group relative lg:col-span-7 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[180px]"
+            className="one-quantum-card apple-pro-card group relative lg:col-span-7 overflow-hidden rounded-[20px] p-5 text-left transition-all duration-300 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[180px]"
           >
             {/* Subtle Arabic Calligraphy Watermark */}
             <div
@@ -975,17 +976,17 @@ export const OneHome: React.FC<Props> = ({
         </section>
 
         {/* 4. Bottom Glassmorphic Utility Dock + Bilingual Wisdom Capsule */}
-        <footer className="mt-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 rounded-[14px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/70 backdrop-blur-xl px-4 py-2.5">
+        <footer className="apple-pro-glass mt-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 rounded-[16px] px-4 py-2.5">
           {/* Secondary Workspace Modules */}
           <div className="flex flex-wrap items-center gap-1.5">
             {[
+              ...(canUseBrowser
+                ? [{ id: 'browser', label: isEn ? 'True Browser' : '真浏览器', icon: Globe2, onClick: () => onSelectTab('one-web') }]
+                : []),
               { id: 'console', label: isEn ? 'Mac Console' : '控机台', icon: Monitor, onClick: () => onSelectTab('console') },
               { id: 'schedule', label: isEn ? 'Schedule' : '个人日程', icon: CalendarCheck2, onClick: () => window.dispatchEvent(new Event('one:open-personal-os')) },
               ...(currentUser
                 ? [{ id: 'chat', label: isEn ? 'Messages' : '通讯中心', icon: MessageCircle, badge: unreadCommCount, onClick: () => onSelectTab('chat') }]
-                : []),
-              ...(canUseBrowser
-                ? [{ id: 'browser', label: isEn ? 'Browser' : '纯净浏览器', icon: Globe2, onClick: () => onSelectTab('one-web') }]
                 : []),
             ].map((item) => {
               const Icon = item.icon;
