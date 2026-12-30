@@ -22,6 +22,7 @@ import {
   FileText,
   GitBranch,
   Globe,
+  GraduationCap,
   Image as ImageIcon,
   Languages,
   Layers,
@@ -65,6 +66,7 @@ import { LiveEmbeddedBrowser, type EmbeddedBrowserTab } from './LiveEmbeddedBrow
 import { TokenRefineryDrawer } from './TokenRefineryDrawer.tsx';
 import { CognitiveMemoryGraph } from './CognitiveMemoryGraph.tsx';
 import { AiCoreStudioDrawer } from './AiCoreStudioDrawer.tsx';
+import { StudyCopilotDrawer } from './StudyCopilotDrawer.tsx';
 import { AiTaskLifecycleBar } from './AiTaskLifecycleBar.tsx';
 import {
   AiSlashCommandMenu,
@@ -555,7 +557,7 @@ export const AIHub: React.FC<AIHubProps> = ({
   // Right Slide-Out Workspace Drawer: Live Embedded Browser + Artifacts Canvas + Token Refinery Foundry
   const [rightOpen, setRightOpen] = useState(false);
   const [rightFullscreen, setRightFullscreen] = useState(false);
-  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery' | 'graph' | 'core'>('browser');
+  const [rightPane, setRightPane] = useState<'browser' | 'artifact' | 'refinery' | 'graph' | 'core' | 'study'>('browser');
   const [selectedCitizen, setSelectedCitizen] = useState<{ id: string; nameZh: string } | null>(null);
   const [coreInitialTab, setCoreInitialTab] = useState<'chat' | 'media' | 'companion'>('chat');
   const [refineryTick, setRefineryTick] = useState(0);
@@ -954,6 +956,48 @@ export const AIHub: React.FC<AIHubProps> = ({
       inputRef.current?.focus();
     }
   };
+
+  // Global Cmd+V / Ctrl+V screenshot paste right into AI Center (ideal for Cambridge One / study screenshots)
+  useEffect(() => {
+    if (!isActive) return;
+    const handleGlobalPaste = async (e: ClipboardEvent) => {
+      const items = Array.from(e.clipboardData?.items || []);
+      const imageItems = items.filter((it) => it.type.startsWith('image/'));
+      if (imageItems.length === 0) return;
+
+      const remainingSlots = MAX_COMPOSER_ATTACHMENTS - composerMedia.length;
+      if (remainingSlots <= 0) {
+        clearNoticeSoon(isZh ? `单条消息最多附加 ${MAX_COMPOSER_ATTACHMENTS} 个文件或截图` : `Max ${MAX_COMPOSER_ATTACHMENTS} attachments`);
+        return;
+      }
+
+      const added: ComposerMediaItem[] = [];
+      for (const item of imageItems.slice(0, remainingSlots)) {
+        const file = item.getAsFile();
+        if (!file || file.size > MAX_IMAGE_BYTES) continue;
+        try {
+          const base64 = await fileToBase64(file);
+          const previewUrl = URL.createObjectURL(file);
+          objectUrlsRef.current.add(previewUrl);
+          added.push({
+            id: `paste_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+            kind: 'image',
+            name: file.name || `screenshot-${new Date().toTimeString().slice(0, 8).replace(/:/g, '')}.png`,
+            mimeType: file.type || 'image/png',
+            dataBase64: base64,
+            previewUrl,
+            sizeBytes: file.size,
+          });
+        } catch {}
+      }
+      if (added.length > 0) {
+        setComposerMedia((prev) => [...prev, ...added].slice(0, MAX_COMPOSER_ATTACHMENTS));
+        clearNoticeSoon(isZh ? `已粘贴 ${added.length} 张题目截屏，可直接发送或点右侧「开始精讲」` : `Attached ${added.length} screenshot(s)`);
+      }
+    };
+    window.addEventListener('paste', handleGlobalPaste);
+    return () => window.removeEventListener('paste', handleGlobalPaste);
+  }, [composerMedia.length, isActive, isZh]);
 
   const handleToggleContextChip = useCallback((chip: UnifiedContextChip) => {
     setAttachedContexts((prev) => {
@@ -3584,6 +3628,24 @@ export const AIHub: React.FC<AIHubProps> = ({
             {/* Direct-Access Flagship Superpower Pills (No Longer Buried in Drawer!) */}
             <button
               type="button"
+              onClick={() => {
+                setRightFullscreen(false);
+                setRightPane('study');
+                setRightOpen((v) => !(v && rightPane === 'study'));
+              }}
+              title={isZh ? '剑桥英语伴学工作台（分屏打开作业 + ⌘V 截屏精讲 + 闪卡）' : 'AI Study Copilot'}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                rightOpen && rightPane === 'study'
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)]'
+                  : 'border-[var(--accent-brass)]/45 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] hover:border-[var(--accent-brass)]'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5 shrink-0" />
+              <span>{isZh ? '伴学工作台' : 'Study'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={openVoiceChat}
               title={isZh ? '启动实时沉浸语音对话舱' : 'Hands-free Live Voice'}
               className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-2.5 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)] transition-colors cursor-pointer whitespace-nowrap"
@@ -3926,6 +3988,17 @@ export const AIHub: React.FC<AIHubProps> = ({
               <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {[
                   {
+                    id: 'ws_study',
+                    icon: GraduationCap,
+                    label: isZh ? '剑桥英语伴学台' : 'Study Copilot',
+                    sub: isZh ? '分屏作业 · ⌘V 截屏精讲' : 'Split portal · ⌘V tutor',
+                    onClick: () => {
+                      setRightFullscreen(false);
+                      setRightPane('study');
+                      setRightOpen(true);
+                    },
+                  },
+                  {
                     id: 'ws_voice',
                     icon: AudioLines,
                     label: isZh ? '沉浸语音对话舱' : 'Live Voice Cabin',
@@ -3951,18 +4024,6 @@ export const AIHub: React.FC<AIHubProps> = ({
                     onClick: () => {
                       setRightFullscreen(false);
                       setRightPane('refinery');
-                      setRightOpen(true);
-                    },
-                  },
-                  {
-                    id: 'ws_core',
-                    icon: Layers,
-                    label: isZh ? '多模态镜头伴读' : 'Multimodal Core',
-                    sub: isZh ? '视觉理解与伴学' : 'Vision & live guide',
-                    onClick: () => {
-                      setRightFullscreen(false);
-                      setCoreInitialTab('chat');
-                      setRightPane('core');
                       setRightOpen(true);
                     },
                   },
@@ -4709,14 +4770,28 @@ export const AIHub: React.FC<AIHubProps> = ({
           className={
             rightFullscreen
               ? 'fixed inset-0 z-50 flex flex-col bg-[var(--nh-canvas)]'
-              : rightPane === 'refinery'
-                ? 'fixed inset-0 z-40 flex flex-col border-l border-[var(--nh-border)] bg-[var(--nh-canvas)] lg:static lg:w-[440px] xl:w-[480px] lg:shrink-0'
+              : rightPane === 'refinery' || rightPane === 'study'
+                ? 'fixed inset-0 z-40 flex flex-col border-l border-[var(--hairline-strong)] bg-[var(--bg-paper)] lg:static lg:w-[440px] xl:w-[470px] lg:shrink-0'
                 : rightPane === 'core'
                   ? 'fixed inset-0 z-40 flex flex-col border-l border-[var(--nh-border)] bg-[var(--nh-canvas)] lg:static lg:w-[480px] xl:w-[540px] lg:shrink-0'
                   : 'fixed inset-0 z-40 flex flex-col border-l border-[var(--nh-border)] bg-[var(--nh-canvas)] lg:static lg:w-[50%] lg:shrink-0'
           }
         >
-          {rightPane === 'refinery' ? (
+          {rightPane === 'study' ? (
+            <StudyCopilotDrawer
+              isZh={isZh}
+              attachedImageCount={composerMedia.filter((m) => m.kind === 'image').length}
+              onDispatchTutorPrompt={(prompt) => {
+                void handleSend(prompt, { modeOverride: 'think' });
+              }}
+              onTriggerImageUpload={() => imageInputRef.current?.click()}
+              onNavigateLanguageCenter={onNavigateTab ? () => onNavigateTab('arabic-learning') : undefined}
+              onClose={() => {
+                setRightFullscreen(false);
+                setRightOpen(false);
+              }}
+            />
+          ) : rightPane === 'refinery' ? (
             <TokenRefineryDrawer
               lang={lang}
               refreshTick={refineryTick}
