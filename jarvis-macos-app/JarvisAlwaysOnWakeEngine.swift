@@ -201,8 +201,9 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     private init() {
         if UserDefaults.standard.object(forKey: "jarvis_always_on_wake_enabled") == nil {
-            self.isEnabled = true
-            UserDefaults.standard.set(true, forKey: "jarvis_always_on_wake_enabled")
+            // Opt-in on fresh Macs so cold launch never stalls on hidden Speech/Mic TCC prompts
+            self.isEnabled = false
+            UserDefaults.standard.set(false, forKey: "jarvis_always_on_wake_enabled")
         } else {
             self.isEnabled = UserDefaults.standard.bool(forKey: "jarvis_always_on_wake_enabled")
         }
@@ -213,7 +214,16 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
             wakeState = .off
             return
         }
-        startAlwaysOn()
+        let speechAuth = SFSpeechRecognizer.authorizationStatus()
+        let micAuth = AVCaptureDevice.authorizationStatus(for: .audio)
+        if speechAuth == .authorized && micAuth == .authorized {
+            self.wakeState = .standby
+            self.statusNote = ""
+            self.startRecognitionSession(forCommand: false)
+        } else {
+            self.wakeState = .permissionNeeded
+            self.statusNote = "点击麦克风或灵动岛以授权语音识别与麦克风"
+        }
     }
 
     func toggle() {
@@ -227,6 +237,11 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
 
     func startAlwaysOn() {
         isEnabled = true
+        guard Bundle.main.object(forInfoDictionaryKey: "NSSpeechRecognitionUsageDescription") != nil else {
+            self.wakeState = .permissionNeeded
+            self.statusNote = "当前运行环境缺少语音识别描述配置，请通过「EARTH ONE.app」打开"
+            return
+        }
         SFSpeechRecognizer.requestAuthorization { [weak self] authStatus in
             DispatchQueue.main.async {
                 guard let self = self else { return }
@@ -448,8 +463,10 @@ final class JarvisAlwaysOnWakeEngine: ObservableObject {
         inputNode.removeTap(onBus: 0)
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             request.append(buffer)
+            // Only publish micLevel during active command listening (never spam Main Thread in standby!)
+            guard forCommand else { return }
             let now = CFAbsoluteTimeGetCurrent()
-            guard now - lastLevelDispatchAt >= 0.066 else { return } // ~15Hz UI meter throttle
+            guard now - lastLevelDispatchAt >= 0.10 else { return }
             lastLevelDispatchAt = now
             if let ch = buffer.floatChannelData?[0] {
                 let n = Int(buffer.frameLength)

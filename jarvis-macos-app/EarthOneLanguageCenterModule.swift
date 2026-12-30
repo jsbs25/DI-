@@ -1262,6 +1262,12 @@ struct EarthOneLanguageCenterStudioView: View {
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { Task { await lc.askTeacher() } }
                     Button(lc.teacherBusy ? "讲解中…" : "请教") { Task { await lc.askTeacher() } }.buttonStyle(.borderedProminent)
+                    Button("AI 中心深剖") {
+                        let q = lc.teacherPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                        EarthOneCrossModuleBridge.deepDiveWordInAICenter(word: q.isEmpty ? "ك ت ب" : q)
+                    }
+                    .buttonStyle(.bordered)
+                    .help("交由 AI 中心「阿拉伯语大师」分身进行全维度词根、语法与双语例句深剖")
                 }
                 if !lc.teacherReply.isEmpty {
                     Text(lc.teacherReply).font(.system(size: 13.5)).foregroundStyle(p.primaryText).lineSpacing(5).textSelection(.enabled)

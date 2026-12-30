@@ -35,9 +35,9 @@ cat << 'PLIST' > "$APP_OUT/Contents/Info.plist"
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>91.0.0</string>
+  <string>94.0.0</string>
   <key>CFBundleVersion</key>
-  <string>9100</string>
+  <string>9400</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSHighResolutionCapable</key>
@@ -103,7 +103,7 @@ done < <(find "$ONE_JARVIS_DIR/Sources/ONEJarvisCore" -name '*.swift' | sort)
   "${CORE_SOURCES[@]}" \
   -o "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 
-echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
+echo "▶ Compiling EARTH ONE v94.0.0 Hyper-Nexus Pinnacle × ONE Native Intelligence Engine App..."
 /usr/bin/swiftc -O \
   -target arm64-apple-macosx14.0 \
   -parse-as-library \
@@ -118,8 +118,10 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   -framework AppIntents \
   -framework PDFKit \
   -framework Vision \
+  -framework NaturalLanguage \
+  -framework IOKit \
   -framework SceneKit \
-  -weak_framework ImagePlayground \
+  -Xlinker -weak_framework -Xlinker ImagePlayground \
   -framework Security \
   -framework ScreenCaptureKit \
   -framework CoreMedia \
@@ -141,6 +143,8 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/EarthOneSovereignVault.swift" \
   "$SCRIPT_DIR/EarthOneSovereignFrontierEngine.swift" \
   "$SCRIPT_DIR/EarthOneRollsRoyceBrain.swift" \
+  "$SCRIPT_DIR/EarthOneHyperNexusEngine.swift" \
+  "$SCRIPT_DIR/EarthOneSpotlightAndClipboard.swift" \
   "$SCRIPT_DIR/EarthOneHumanVoice.swift" \
   "$SCRIPT_DIR/JarvisMusicEngine.swift" \
   "$SCRIPT_DIR/EarthOneSiriIntents.swift" \
@@ -172,6 +176,7 @@ echo "▶ Compiling EARTH ONE v91.0.0 ONE Native Intelligence Engine App..."
   "$SCRIPT_DIR/EarthOneNativeUI.swift" \
   "$SCRIPT_DIR/JarvisUnifiedRuntime.swift" \
   "$SCRIPT_DIR/RelayAndApp.swift" \
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$APP_OUT/Contents/Info.plist" \
   -o "$APP_OUT/Contents/MacOS/Jarvis"
 
 SIGN_ID="${CODESIGN_IDENTITY:-}"
@@ -191,4 +196,4 @@ fi
 codesign "${SIGN_FLAGS[@]}" --sign "$SIGN_ID" "$APP_OUT/Contents/Frameworks/libONEJarvisCore.dylib"
 codesign "${SIGN_FLAGS[@]}" --entitlements "$SCRIPT_DIR/Entitlements.plist" --sign "$SIGN_ID" "$APP_OUT"
 rm -rf "$MOD_DIR"
-echo "✓ Built unified native macOS app (EARTH ONE v91.0.0 + ONE Native Intelligence Engine × Freefall × NOCA) at: $APP_OUT"
+echo "✓ Built unified native macOS app (EARTH ONE v94.0.0 Hyper-Nexus Pinnacle × macOS 27 Zero-Miss Click Engine) at: $APP_OUT"

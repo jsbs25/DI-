@@ -5,13 +5,18 @@ import ApplicationServices
 
 // MARK: - Native macOS Sequoia Frosted Glass Vibrancy (Zero WebKit, Pure AppKit)
 
+/// Subclass that NEVER intercepts mouse events on macOS 26/27.
+final class NonHitTestingVisualEffectView: NSVisualEffectView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 struct EarthOneVibrancyView: NSViewRepresentable {
     var material: NSVisualEffectView.Material = .hudWindow
     var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
     var emphasized: Bool = true
 
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = NonHitTestingVisualEffectView()
         view.material = material
         view.blendingMode = blendingMode
         view.state = .active
@@ -114,7 +119,7 @@ struct IslamicCavalryDotMatrixView: View {
 // MARK: - Apple macOS 26/27 Neutral Clear Liquid Glass Surface Primitives
 
 extension View {
-    /// True Apple Neutral Clear Liquid Glass (zero blue/beige tint — crisp white specular rim)
+    /// Native macOS Frosted Glass Surface (avoids macOS 26/27 .glassEffect FlexCoreInteractionModifier gesture bugs!)
     @ViewBuilder
     func earthOneLiquidGlass(
         cornerRadius: CGFloat = 22,
@@ -123,31 +128,15 @@ extension View {
         clearStyle: Bool = false
     ) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            self
-                .background(
-                    shape.fill(palette.titaniumSheen.opacity(clearStyle ? 0.38 : 0.72))
-                )
-                .glassEffect(
-                    interactive
-                        ? (clearStyle ? .clear.interactive() : .regular.interactive())
-                        : (clearStyle ? .clear : .regular),
-                    in: shape
-                )
-                .overlay(
-                    shape.stroke(palette.titaniumBezel, lineWidth: 0.9)
-                )
-                .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 8)
-        } else {
-            self
-                .background(.ultraThinMaterial, in: shape)
-                .background(palette.titaniumSheen, in: shape)
-                .overlay(shape.stroke(palette.titaniumBezel, lineWidth: 0.9))
-                .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 8)
-        }
+        self
+            .background(.ultraThinMaterial, in: shape)
+            .background(palette.titaniumSheen.opacity(clearStyle ? 0.45 : 0.78), in: shape)
+            .overlay(shape.stroke(palette.titaniumBezel, lineWidth: 0.9))
+            .shadow(color: palette.shadowColor, radius: 18, x: 0, y: 8)
+            .contentShape(shape)
     }
 
-    /// True Apple Neutral Liquid Glass Capsule (active state = pure matte ink black pill!)
+    /// Native macOS Capsule Surface (active state = pure matte ink black pill; zero .glassEffect click-hijack!)
     @ViewBuilder
     func earthOneGlassCapsule(
         palette: EarthOnePalette,
@@ -159,15 +148,13 @@ extension View {
                 .background(palette.inkButton, in: Capsule())
                 .overlay(Capsule().stroke(Color.white.opacity(palette.isDark ? 0.25 : 0.14), lineWidth: 0.6))
                 .shadow(color: palette.shadowColor, radius: 8, y: 3)
-        } else if #available(macOS 26.0, *) {
-            self
-                .background(Capsule().fill(palette.titaniumSheen.opacity(0.6)))
-                .glassEffect(interactive ? .regular.interactive() : .regular, in: Capsule())
-                .overlay(Capsule().stroke(palette.titaniumBezel, lineWidth: 0.85))
+                .contentShape(Capsule())
         } else {
             self
                 .background(.ultraThinMaterial, in: Capsule())
+                .background(palette.titaniumSheen.opacity(0.55), in: Capsule())
                 .overlay(Capsule().stroke(palette.titaniumBezel, lineWidth: 0.85))
+                .contentShape(Capsule())
         }
     }
 }
@@ -226,23 +213,41 @@ private struct EarthOneReaderOverlayHost: View {
     }
 }
 
+/// Isolated global ⌘K command palette host so AI Hub token streaming NEVER invalidates the root shell.
+private struct EarthOneCommandPaletteOverlayHost: View {
+    @ObservedObject var store: EarthOneAppStore
+    @ObservedObject private var paletteState = EarthOneCommandPaletteState.shared
+
+    var body: some View {
+        if paletteState.isPresented {
+            let p = store.palette
+            ZStack {
+                Color.black.opacity(p.isDark ? 0.45 : 0.20)
+                    .ignoresSafeArea()
+                    .onTapGesture { paletteState.close() }
+                EarthOneGlobalCommandPaletteView(store: store, hub: EarthOneAIHubStore.shared, palette: p)
+                    .transition(.scale(scale: 0.96).combined(with: .opacity))
+            }
+            .zIndex(900)
+        }
+    }
+}
+
 struct EarthOneNativeRootView: View {
-    @ObservedObject var state: JarvisAppState
+    let state: JarvisAppState
     @ObservedObject private var store = EarthOneAppStore.shared
 
     var body: some View {
         let p = store.palette
         ZStack {
-            // 1. Live macOS Behind-Window Glass Base
-            EarthOneVibrancyView(
-                material: store.isDarkMode ? .hudWindow : .underWindowBackground,
-                blendingMode: .behindWindow,
-                emphasized: false
-            )
-            .ignoresSafeArea()
+            // 1. Pure SwiftUI opaque canvas base (avoids NSVisualEffectView ZStack hit-testing bug on macOS 26/27!)
+            p.canvas
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
 
-            // 2. Full-Bleed Real HD Cinema Backdrop (isolated from high-frequency tab stores)
+            // 2. Full-Bleed Real HD Cinema Backdrop (NEVER intercepts clicks!)
             EarthOneBackdropStageHost(selectedTab: store.selectedTab, isDarkMode: store.isDarkMode)
+                .allowsHitTesting(false)
 
             // 3. Concentric Floating Neutral Liquid Glass Sidebar + Edge-to-Edge Open Canvas
             HStack(spacing: 10) {
@@ -292,6 +297,25 @@ struct EarthOneNativeRootView: View {
             }
 
             EarthOneReaderOverlayHost(store: store)
+
+            // Isolated App-Wide Raycast-Class Global Command & Clipboard Palette (⌘K Anywhere!)
+            EarthOneCommandPaletteOverlayHost(store: store)
+
+            // Zero-clutter global space-switching shortcuts (⌘1..⌘6)
+            Group {
+                Button("") { store.selectedTab = .globe }.keyboardShortcut("1", modifiers: [.command])
+                Button("") { store.selectedTab = .aihub }.keyboardShortcut("2", modifiers: [.command])
+                Button("") { store.selectedTab = .macConsole }.keyboardShortcut("3", modifiers: [.command])
+                Button("") { store.selectedTab = .library }.keyboardShortcut("4", modifiers: [.command])
+                Button("") { store.selectedTab = .interpreter }.keyboardShortcut("5", modifiers: [.command])
+                Button("") { store.selectedTab = .arabicLearning }.keyboardShortcut("6", modifiers: [.command])
+            }
+            .frame(width: 0, height: 0)
+            .opacity(0)
+            .allowsHitTesting(false)
+        }
+        .onAppear {
+            _ = EarthOneClipboardVault.shared
         }
         .overlay(alignment: .bottomTrailing) {
             JarvisMiniMusicBar(palette: p)
@@ -715,6 +739,24 @@ struct EarthOneMinimalTopBar: View {
                 .help("切换点阵奔马 / 点阵游鱼 / 微网格背景")
 
                 Button {
+                    EarthOneCommandPaletteState.shared.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "sparkle.magnifyingglass")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Text("⌘K")
+                            .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                    }
+                    .foregroundStyle(p.primaryText)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .earthOneGlassCapsule(palette: p, interactive: true)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut("k", modifiers: [.command])
+                .help("全局 Hyper-Nexus 超级指令、剪贴板保险库与瞬时 AI（⌘K）")
+
+                Button {
                     JarvisUnifiedIslandController.shared.toggle(startVoice: true)
                 } label: {
                     HStack(spacing: 6) {
@@ -733,10 +775,7 @@ struct EarthOneMinimalTopBar: View {
                 .help("呼出贾维斯 Level-5 灵动岛（⌥ Space · 16 轮自主推理操控整台 Mac）")
 
                 if store.selectedTab == .aihub {
-                    // Hidden keyboard shortcuts (⌘K Command Palette & ⌘N New Chat) — zero visual clutter!
-                    Button("") { withAnimation(.easeInOut(duration: 0.16)) { hub.showCommandPalette.toggle() } }
-                        .keyboardShortcut("k", modifiers: [.command])
-                        .frame(width: 0, height: 0).opacity(0)
+                    // Hidden keyboard shortcut (⌘N New Chat) — zero visual clutter!
                     Button("") { hub.resetMessages() }
                         .keyboardShortcut("n", modifiers: [.command])
                         .frame(width: 0, height: 0).opacity(0)
@@ -757,7 +796,7 @@ struct EarthOneMinimalTopBar: View {
                         Button { hub.resetMessages() } label: {
                             Label("开启新对话（⌘N）", systemImage: "square.and.pencil")
                         }
-                        Button { withAnimation(.easeInOut(duration: 0.16)) { hub.showCommandPalette.toggle() } } label: {
+                        Button { EarthOneCommandPaletteState.shared.toggle() } label: {
                             Label("快速指令面板（⌘K）", systemImage: "magnifyingglass")
                         }
                         Button { withAnimation(.easeInOut(duration: 0.18)) { hub.showWorkbenchDrawer.toggle() } } label: {
@@ -817,10 +856,10 @@ struct SumiInkKoiPondView: View {
     var opacityScale: Double = 1.0
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24.0)) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let pulse = Double(min(1.0, max(0.0, activityLevel)))
-            Canvas { context, size in
+        // Static high-craft sumi-e ink-wash koi composition (zero 24fps TimelineView thrash -> 0% idle CPU & instant clicks!)
+        let t: Double = 3.6
+        let pulse = Double(min(1.0, max(0.0, activityLevel)))
+        Canvas { context, size in
                 guard size.width > 40, size.height > 40 else { return }
 
                 let waterInk = isDarkMode
@@ -873,7 +912,6 @@ struct SumiInkKoiPondView: View {
                     hasVermilionCrown: true
                 )
             }
-        }
         .opacity(opacityScale)
         .allowsHitTesting(false)
     }
@@ -1156,7 +1194,15 @@ struct OneHomeEditorialView: View {
                         .stroke(p.border, lineWidth: 1)
                 )
 
-                Spacer().frame(height: 24)
+                Spacer().frame(height: 16)
+
+                EarthOneLiveVitalsPillBar(palette: p) {
+                    store.selectedTab = .aihub
+                    hub.studioTab = .advanced
+                    hub.showStudioSheet = true
+                }
+
+                Spacer().frame(height: 14)
 
                 HStack(spacing: 14) {
                     Text("الْحِكْمَةُ تَنْبُعُ مِنْ تَأَمُّلِ الْكَلِمَاتِ")

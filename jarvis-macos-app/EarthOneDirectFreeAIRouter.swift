@@ -37,31 +37,33 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
         let models: [String]
     }
 
-    // Verified zero-key / anonymous OpenAI-compatible public free inference gateways
+    // Verified 2026 zero-key / anonymous OpenAI-compatible public free inference gateways (Live-benchmarked!)
     nonisolated static let directEndpoints: [DirectFreeEndpoint] = [
         DirectFreeEndpoint(
             id: "ovhcloud",
-            label: "OVHcloud 免Key直连",
+            label: "OVHcloud 2026 旗舰直连",
             host: "oai.endpoints.kepler.ai.cloud.ovh.net",
             chatPath: "/v1/chat/completions",
             probePath: "/v1/models",
-            models: ["gpt-oss-120b", "Qwen3.8-27B", "Mistral-Small-3.2-24B-Instruct-2506"]
+            models: [
+                "Qwen3.8-27B",
+                "Meta-Llama-3_3-70B-Instruct",
+                "Mistral-Small-3.2-24B-Instruct-2506",
+                "Qwen3.5-397B-A17B",
+                "DeepSeek-V4.1-Flash-1017",
+                "gpt-oss-120b",
+                "gemma-4-26b-a4b",
+                "Qwen2.5-VL-72B-Instruct",
+                "qwen3-vl-30b-a3b"
+            ]
         ),
         DirectFreeEndpoint(
             id: "pollinations",
-            label: "Pollinations 免Key直连",
+            label: "Pollinations 极速免Key直连",
             host: "text.pollinations.ai",
             chatPath: "/openai",
             probePath: "/models",
-            models: ["openai", "mistral"]
-        ),
-        DirectFreeEndpoint(
-            id: "llm7",
-            label: "LLM7 免Key直连",
-            host: "api.llm7.io",
-            chatPath: "/v1/chat/completions",
-            probePath: "/v1/models",
-            models: ["gpt-4o-mini", "llama-3.3-70b-instruct"]
+            models: ["openai-fast", "openai"]
         )
     ]
 
@@ -127,9 +129,15 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
             return nil
         }
         if let choices = json["choices"] as? [[String: Any]], let first = choices.first {
-            if let msg = first["message"] as? [String: Any], let content = msg["content"] as? String {
-                let cleaned = stripThinkBlocks(from: content)
-                if !cleaned.isEmpty { return cleaned }
+            if let msg = first["message"] as? [String: Any] {
+                if let content = msg["content"] as? String {
+                    let cleaned = stripThinkBlocks(from: content)
+                    if !cleaned.isEmpty { return cleaned }
+                }
+                if let reasoning = (msg["reasoning_content"] as? String) ?? (msg["reasoning"] as? String) {
+                    let cleaned = stripThinkBlocks(from: reasoning)
+                    if !cleaned.isEmpty { return cleaned }
+                }
             }
             if let text = first["text"] as? String {
                 let cleaned = stripThinkBlocks(from: text)
@@ -158,16 +166,25 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
         return nil
     }
 
-    nonisolated static func orderedModels(for endpoint: DirectFreeEndpoint, preferredModel: String?) -> [String] {
+    nonisolated static func orderedModels(for endpoint: DirectFreeEndpoint, preferredModel: String?, hasImages: Bool = false) -> [String] {
+        var base = endpoint.models
+        if hasImages {
+            let vision = base.filter { $0.lowercased().contains("-vl-") || $0.lowercased().contains("omni") }
+            let others = base.filter { !($0.lowercased().contains("-vl-") || $0.lowercased().contains("omni")) }
+            base = vision + others
+        }
         guard let pref = preferredModel?.lowercased(), !pref.isEmpty else {
-            return endpoint.models
+            return base
         }
         var matched: [String] = []
         var rest: [String] = []
-        for m in endpoint.models {
+        for m in base {
             let low = m.lowercased()
             if pref.contains(low) || low.contains(pref) ||
                 (pref.contains("qwen") && low.contains("qwen")) ||
+                (pref.contains("deepseek") && low.contains("deepseek")) ||
+                (pref.contains("llama") && low.contains("llama")) ||
+                (pref.contains("gemma") && low.contains("gemma")) ||
                 (pref.contains("gpt-oss") && low.contains("gpt-oss")) ||
                 (pref.contains("mistral") && low.contains("mistral")) {
                 matched.append(m)
@@ -200,18 +217,36 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
         onTextDelta: @escaping @MainActor (String) -> Void
     ) async -> DirectStreamOutcome? {
         let sys = systemPrompt ?? "你是 EARTH ONE（独一）原生桌面 AI 助手。请直接、准确、有条理地使用与用户相同的语言回答。"
+
+        // Tier-0: User-configured BYOK Provider (GitHub Models / OpenRouter / Groq / DeepSeek) or Auto-Discovered Local Server (LM Studio / MLX / Jan)
+        if let hubOutcome = await EarthOneProviderHub.shared.streamFromConfiguredProvider(
+            prompt: prompt,
+            history: history,
+            systemPrompt: sys,
+            imageDataURLs: imageDataURLs,
+            onThoughtDelta: onThoughtDelta,
+            onTextDelta: onTextDelta
+        ) {
+            self.activeEngineSummary = "\(hubOutcome.engineLabel) · \(hubOutcome.model) (\(Int(hubOutcome.tokensPerSecond)) tok/s)"
+            return hubOutcome
+        }
+
         let imageAttempts: [[String]] = imageDataURLs.isEmpty ? [[]] : [imageDataURLs, []]
         for ep in Self.directEndpoints {
             guard let url = Self.buildEndpointURL(host: ep.host, path: ep.chatPath) else { continue }
-            let modelsToTry = Self.orderedModels(for: ep, preferredModel: preferredModel)
+            let modelsToTry = Self.orderedModels(for: ep, preferredModel: preferredModel, hasImages: !imageDataURLs.isEmpty)
             for modelId in modelsToTry {
+              let circuitKey = "\(ep.id)::\(modelId)"
+              if !(await EarthOneEndpointCooldownTracker.shared.isAvailable(key: circuitKey)) {
+                  continue
+              }
               for imgs in imageAttempts {
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.timeoutInterval = timeout
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                req.setValue("EARTH-ONE-macOS/78.0", forHTTPHeaderField: "User-Agent")
+                req.setValue("EARTH-ONE-macOS/93.0", forHTTPHeaderField: "User-Agent")
                 var payload = Self.buildOpenAIPayload(model: modelId, prompt: prompt, history: history, systemPrompt: sys, imageDataURLs: imgs)
                 payload["stream"] = true
                 req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
@@ -225,8 +260,15 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
                 do {
                     let (bytes, resp) = try await URLSession.shared.bytes(for: req)
                     guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                        if code == 429 {
+                            await EarthOneEndpointCooldownTracker.shared.markRateLimited(key: circuitKey, seconds: 45)
+                        } else if code >= 400 {
+                            await EarthOneEndpointCooldownTracker.shared.markFailed(key: circuitKey, seconds: 15)
+                        }
                         continue
                     }
+                    await EarthOneEndpointCooldownTracker.shared.markHealthy(key: circuitKey)
 
                     for try await rawLine in bytes.lines {
                         if Task.isCancelled { break }
@@ -338,19 +380,30 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
             guard let url = Self.buildEndpointURL(host: ep.host, path: ep.chatPath) else { continue }
             let modelsToTry = Self.orderedModels(for: ep, preferredModel: preferredModel)
             for modelId in modelsToTry {
+                let circuitKey = "\(ep.id)::\(modelId)"
+                if !(await EarthOneEndpointCooldownTracker.shared.isAvailable(key: circuitKey)) {
+                    continue
+                }
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.timeoutInterval = timeout
                 req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                req.setValue("EARTH-ONE-macOS/69.0", forHTTPHeaderField: "User-Agent")
+                req.setValue("EARTH-ONE-macOS/93.0", forHTTPHeaderField: "User-Agent")
                 let payload = Self.buildOpenAIPayload(model: modelId, prompt: prompt, history: history, systemPrompt: sys)
                 req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
                 do {
                     let (data, resp) = try await URLSession.shared.data(for: req)
                     guard let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+                        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                        if code == 429 {
+                            await EarthOneEndpointCooldownTracker.shared.markRateLimited(key: circuitKey, seconds: 45)
+                        } else if code >= 400 {
+                            await EarthOneEndpointCooldownTracker.shared.markFailed(key: circuitKey, seconds: 15)
+                        }
                         continue
                     }
                     if let reply = Self.parseOpenAIReply(from: data) {
+                        await EarthOneEndpointCooldownTracker.shared.markHealthy(key: circuitKey)
                         self.activeEngineSummary = "\(ep.label) · \(modelId)"
                         return (reply, ep.label, modelId)
                     }
@@ -419,7 +472,7 @@ final class EarthOneDirectFreeAIRouter: ObservableObject {
             return collected
         }
 
-        let order = ["cloud-hub", "local-ollama", "ovhcloud", "pollinations", "llm7"]
+        let order = ["cloud-hub", "local-ollama", "ovhcloud", "pollinations"]
         let sorted = results.sorted { a, b in
             (order.firstIndex(of: a.id) ?? 99) < (order.firstIndex(of: b.id) ?? 99)
         }

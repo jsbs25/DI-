@@ -247,6 +247,14 @@ struct EarthOneArtifactWorkbenchDrawer: View {
                         .buttonStyle(.bordered).controlSize(.small)
                         .help("导出为出版级 A4 矢量 PDF 交付物")
 
+                        Button {
+                            hub.triggerSendPrompt("请对以下「\(art.title)」进行深度重构与全面优化（提升代码健壮性、性能与可读性），直接输出完整改进版 ```\(art.language)``` 代码：\n\n```\(art.language)\n\(String(art.content.prefix(8000)))\n```", overrideMode: .build)
+                        } label: {
+                            Label("AI 优化", systemImage: "wand.and.stars").font(.system(size: 11))
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .help("让 AI 直接重构升级当前画布作品")
+
                         Button { hub.copyArtifact(art) } label: {
                             Label("复制", systemImage: "doc.on.doc").font(.system(size: 11))
                         }

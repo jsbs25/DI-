@@ -4764,6 +4764,21 @@ struct CompleteBookReaderOverlay: View {
                         Label("AI 查单词 / 词根词典", systemImage: "character.book.closed")
                     }
 
+                    Button {
+                        let chapText = lib.currentChapterText(for: book)
+                        let sample = chapText.isEmpty ? (lib.pdfPageText.isEmpty ? book.title : lib.pdfPageText) : chapText
+                        let authorName = book.author.isEmpty ? "经典著作" : book.author
+                        lib.activeReaderBook = nil
+                        EarthOneCrossModuleBridge.syncBookToAICenterRAG(
+                            title: book.title,
+                            author: authorName,
+                            content: sample.isEmpty ? book.title : sample,
+                            openChat: true
+                        )
+                    } label: {
+                        Label("同步到 AI 中心知识库（RAG）并深研", systemImage: "brain.head.profile")
+                    }
+
                     Divider()
 
                     if book.format == "PDF" && lib.pdfDisplayMode == 0 {

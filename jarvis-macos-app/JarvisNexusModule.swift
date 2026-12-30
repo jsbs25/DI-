@@ -1675,7 +1675,8 @@ struct EarthOneLuminousOrb: View {
     let isSpeaking: Bool
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { tl in
+        let isIdle = (phase == .idle && !isSpeaking)
+        TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: isIdle)) { tl in
             let t = tl.date.timeIntervalSinceReferenceDate
             let mic = Double(min(1.0, max(0.0, micLevel)))
             let speed: Double = (phase == .executing || phase == .thinking) ? 2.2 : (isSpeaking ? 1.8 : 0.75)

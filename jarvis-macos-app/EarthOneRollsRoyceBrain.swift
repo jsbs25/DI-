@@ -81,6 +81,28 @@ enum EarthOneAutoSuperBrain {
             )
         }
 
+        // Auto-detect Multi-Agent Council debate
+        if low.contains("圆桌辩论") || low.contains("多方辩论") || low.contains("专家会诊") || low.contains("正反辩论") {
+            return AutoSuperBrainDecision(
+                resolvedMode: .council,
+                shouldDelegateToJarvis: false,
+                shouldAutoSnapScreen: wantsScreen,
+                shouldAutoExportPDF: wantsPDF,
+                autoReasonLabel: "自动触发 3 专家圆桌辩论"
+            )
+        }
+
+        // Auto-detect Futures Sandbox simulation
+        if low.contains("未来沙盘") || low.contains("情景推演") || low.contains("未来5年") || low.contains("未来五年") || low.contains("黑天鹅") {
+            return AutoSuperBrainDecision(
+                resolvedMode: .futures,
+                shouldDelegateToJarvis: false,
+                shouldAutoSnapScreen: wantsScreen,
+                shouldAutoExportPDF: wantsPDF,
+                autoReasonLabel: "自动触发未来沙盘多线推演"
+            )
+        }
+
         // Auto-detect Deep Research
         if low.contains("深度调研") || low.contains("全网深研") || low.contains("深度研究") || low.contains("行业报告") || low.contains("研报") || low.contains("全面对比") || low.contains("deep research") {
             return AutoSuperBrainDecision(
@@ -88,7 +110,7 @@ enum EarthOneAutoSuperBrain {
                 shouldDelegateToJarvis: false,
                 shouldAutoSnapScreen: wantsScreen,
                 shouldAutoExportPDF: wantsPDF,
-                autoReasonLabel: "自动触发 3 路全网深研"
+                autoReasonLabel: "自动触发 5 路全网+GitHub+学术深研"
             )
         }
 
@@ -140,6 +162,7 @@ final class EarthOneLocalRAGStore: ObservableObject {
     @Published var chunks: [LocalRAGChunk] = []
     @Published var isIndexing: Bool = false
     @Published var statusBanner: String = ""
+    @Published var webIngestInput: String = ""
 
     private let indexFileURL: URL
 
@@ -203,11 +226,72 @@ final class EarthOneLocalRAGStore: ObservableObject {
         statusBanner = "已索引 \(fileCount) 个本地文件（共 \(extracted.count) 个知识切片），对话将自动精准召回"
     }
 
-    /// Ultra-fast (<10ms) CJK + English hybrid BM25-inspired retriever
+    /// Ingests raw text (e.g. a Library Book, Clipboard excerpt, or GitHub README) directly into Local Hybrid RAG!
+    func ingestRawDocument(title: String, sourcePath: String, content: String, projectId: String) {
+        let cleaned = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard cleaned.count >= 30 else { return }
+        chunks.removeAll { $0.projectId == projectId && $0.filePath == sourcePath }
+
+        let step = 750
+        let window = 950
+        let chars = Array(cleaned.prefix(60_000))
+        var idx = 0
+        var chunkNo = 0
+        var added = 0
+        while idx < chars.count && chunkNo < 55 {
+            let end = min(chars.count, idx + window)
+            let slice = String(chars[idx..<end]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if slice.count >= 30 {
+                chunks.append(LocalRAGChunk(
+                    id: "\(projectId)_\(sourcePath.hashValue)_\(chunkNo)",
+                    projectId: projectId,
+                    fileName: title,
+                    filePath: sourcePath,
+                    chunkIndex: chunkNo,
+                    content: slice
+                ))
+                chunkNo += 1
+                added += 1
+            }
+            if end == chars.count { break }
+            idx += step
+        }
+        if chunks.count > 4500 {
+            chunks = Array(chunks.suffix(4500))
+        }
+        save()
+        statusBanner = "已将「\(title)」写入本地混合 RAG（\(added) 切片 · BM25 + 语义向量）"
+    }
+
+    /// Fetches a Web URL or GitHub repo ("owner/repo") and indexes it directly into Local Hybrid RAG!
+    func ingestWebOrGitHub(_ rawTarget: String, projectId: String) async {
+        let target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return }
+        isIndexing = true
+        statusBanner = "正在抓取并建立混合语义索引…"
+        defer { isIndexing = false }
+
+        if target.lowercased().contains("github.com/") || (!target.hasPrefix("http") && target.contains("/") && !target.contains(" ")) {
+            if let readme = await EarthOneGitHubAndAcademicSearch.fetchGitHubReadme(ownerRepo: target) {
+                ingestRawDocument(title: readme.title, sourcePath: readme.url, content: readme.content, projectId: projectId)
+                return
+            }
+        }
+        if target.hasPrefix("http://") || target.hasPrefix("https://") {
+            if let page = await EarthOneNativeWebSearch.fetchURLSummary(target) {
+                ingestRawDocument(title: page.title, sourcePath: page.url, content: page.snippet, projectId: projectId)
+                return
+            }
+        }
+        statusBanner = "抓取失败：请确认链接或 GitHub 仓库（如 owner/repo）可访问"
+    }
+
+    /// Hybrid RAG 2.0: BM25 Lexical + Apple NaturalLanguage NLEmbedding Semantic Similarity fused via Reciprocal Rank Fusion (RRF)!
     func retrieve(query: String, projectId: String?, topK: Int = 5) -> [LocalRAGHit] {
         let pool: [LocalRAGChunk]
         if let pid = projectId, !pid.isEmpty {
-            pool = chunks.filter { $0.projectId == pid }
+            let scoped = chunks.filter { $0.projectId == pid }
+            pool = scoped.isEmpty ? chunks : scoped
         } else {
             pool = chunks
         }
@@ -216,8 +300,8 @@ final class EarthOneLocalRAGStore: ObservableObject {
         let qTokens = Self.tokenize(query)
         guard !qTokens.isEmpty else { return [] }
 
-        var scored: [(LocalRAGChunk, Double)] = []
-        scored.reserveCapacity(pool.count)
+        var bm25Scored: [(LocalRAGChunk, Double)] = []
+        bm25Scored.reserveCapacity(pool.count)
 
         for chunk in pool {
             let docTokens = Self.tokenize(chunk.content + " " + chunk.fileName)
@@ -229,7 +313,6 @@ final class EarthOneLocalRAGStore: ObservableObject {
             let docLen = Double(docTokens.count)
             for qt in qTokens {
                 if let freq = tf[qt], freq > 0 {
-                    // BM25 saturated term frequency
                     let k1 = 1.5
                     let b = 0.75
                     let avgLen = 180.0
@@ -239,21 +322,38 @@ final class EarthOneLocalRAGStore: ObservableObject {
                     score += (num / den) * boost
                 }
             }
-            if score > 0.45 {
-                scored.append((chunk, score))
+            if score > 0.35 {
+                bm25Scored.append((chunk, score))
             }
         }
 
-        scored.sort { $0.1 > $1.1 }
-        return scored.prefix(topK).map { (chunk, sc) in
-            LocalRAGHit(
+        bm25Scored.sort { $0.1 > $1.1 }
+        let shortlist = Array(bm25Scored.prefix(24))
+        guard !shortlist.isEmpty else { return [] }
+
+        // Semantic re-ranking via Apple Native NLEmbedding + Reciprocal Rank Fusion (RRF)
+        let semanticScored: [(LocalRAGChunk, Double)] = shortlist.map { pair in
+            let sim = EarthOneSemanticVectorEngine.semanticSimilarity(query: query, document: pair.0.content)
+            return (pair.0, sim)
+        }.sorted { $0.1 > $1.1 }
+
+        let rrfMap = EarthOneSemanticVectorEngine.reciprocalRankFusion(
+            bm25RankedIds: shortlist.map(\.0.id),
+            semanticRankedIds: semanticScored.map(\.0.id)
+        )
+
+        let chunkById = Dictionary(uniqueKeysWithValues: shortlist.map { ($0.0.id, $0.0) })
+        let fused = rrfMap.sorted { $0.value > $1.value }.prefix(topK).compactMap { id, rrf -> LocalRAGHit? in
+            guard let chunk = chunkById[id] else { return nil }
+            return LocalRAGHit(
                 id: chunk.id,
                 fileName: chunk.fileName,
                 filePath: chunk.filePath,
-                score: (sc * 100).rounded() / 100,
+                score: (rrf * 1000).rounded() / 10,
                 snippet: String(chunk.content.prefix(750))
             )
         }
+        return fused
     }
 
     static func buildRAGPromptContext(hits: [LocalRAGHit]) -> String {
@@ -467,13 +567,22 @@ enum EarthOneDeepResearchEngine {
             "\(core) 对比 优缺点 风险"
         ]
 
-        await onStep("deep_plan", "拆解 3 路多维检索矩阵", "核心全景 · 最新数据 · 对比与风险")
+        await onStep("deep_plan", "拆解 5 路全网 × GitHub × 学术检索矩阵", "全网网页 · 2026 数据 · GitHub 仓库 · arXiv 论文 · HN 趋势")
 
         let allResults: [NativeWebSearchResult] = await withTaskGroup(of: [NativeWebSearchResult].self) { group in
             for sq in subQueries {
                 group.addTask {
-                    await EarthOneNativeWebSearch.search(query: sq, maxResults: 4)
+                    await EarthOneNativeWebSearch.search(query: sq, maxResults: 3)
                 }
+            }
+            group.addTask {
+                await EarthOneGitHubAndAcademicSearch.searchGitHubRepos(query: core, limit: 3)
+            }
+            group.addTask {
+                await EarthOneGitHubAndAcademicSearch.searchArxivPapers(query: core, limit: 2)
+            }
+            group.addTask {
+                await EarthOneGitHubAndAcademicSearch.searchHackerNews(query: core, limit: 2)
             }
             var combined: [NativeWebSearchResult] = []
             var seen: Set<String> = []
@@ -485,7 +594,7 @@ enum EarthOneDeepResearchEngine {
                     }
                 }
             }
-            return Array(combined.prefix(8))
+            return Array(combined.prefix(12))
         }
 
         await onStep("deep_read", "深度阅读多源权威正文", "已聚合 \(allResults.count) 条独立信源")

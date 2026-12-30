@@ -1525,7 +1525,6 @@ final class EarthOneInterpreterStore: ObservableObject {
         // Initialize BOTH Channel A (myLang -> otherLang) AND Channel B (otherLang -> myLang)
         // so swapSpeakers() and BIN_UP_AUTO (0x01) work seamlessly without dropping Channel B frames!
         let cog = EarthOneInterpreterCognitiveStore.shared
-        let token = EarthOneKeychainStore.shared.loadSecret(forKey: "one_auth_token")
         for (ch, src, tgt) in [("A", myLangCode, otherLangCode), ("B", otherLangCode, myLangCode)] {
             var initPayload: [String: Any] = [
                 "type": "session.init",
@@ -3581,6 +3580,17 @@ struct EarthOneInterpreterStudioView: View {
                 .buttonStyle(.bordered)
                 .disabled(interp.pdfBusy || interp.segments.isEmpty)
             }
+
+            Button {
+                let pairs = interp.segments.map { ($0.sourceText, $0.translatedText) }
+                interp.showAIDossierDrawer = false
+                EarthOneCrossModuleBridge.summarizeInterpreterSession(segments: pairs)
+            } label: {
+                Label("送入 AI 中心生成高管会议纪要 & 行动项", systemImage: "sparkles.rectangle.stack")
+                    .font(.system(size: 11.5))
+            }
+            .buttonStyle(.bordered)
+            .disabled(interp.segments.isEmpty)
 
             Button {
                 Task { await EarthOneInterpreterCognitiveStore.shared.importDossierFlashcards() }

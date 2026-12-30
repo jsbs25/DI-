@@ -79,9 +79,8 @@ final class EarthOneCodeInterpreter: ObservableObject {
 
         switch lang {
         case "python", "py", "python3":
-            let pyPath = FileManager.default.fileExists(atPath: "/opt/homebrew/bin/python3")
-                ? "/opt/homebrew/bin/python3"
-                : "/usr/bin/python3"
+            let pyCandidates = ["/opt/homebrew/bin/python3", "/opt/homebrew/bin/python3.12", "/opt/homebrew/bin/python3.11", "/usr/local/bin/python3", "/usr/bin/python3"]
+            let pyPath = pyCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) ?? "/usr/bin/python3"
             executable = pyPath
             scriptFile = runDir.appendingPathComponent("script.py")
             // Inject headless matplotlib backend so plt.savefig() never blocks waiting for a GUI window
@@ -186,7 +185,7 @@ os.environ['MPLBACKEND'] = 'Agg'
 
 // MARK: - 2. Mac-Native Live Web Search & Citation Grounding Engine (Perplexity / ChatGPT Search Class)
 
-struct NativeWebSearchResult: Identifiable, Sendable {
+struct NativeWebSearchResult: Identifiable, Equatable, Sendable {
     let id: String
     let title: String
     let url: String
@@ -251,7 +250,7 @@ enum EarthOneNativeWebSearch {
         return rx.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { ns.substring(with: $0.range) }
     }
 
-    private static func fetchURLSummary(_ urlStr: String) async -> NativeWebSearchResult? {
+    static func fetchURLSummary(_ urlStr: String) async -> NativeWebSearchResult? {
         guard let url = URL(string: urlStr) else { return nil }
         var req = URLRequest(url: url)
         req.timeoutInterval = 7
@@ -387,22 +386,28 @@ enum EarthOneSovereignArena {
 
     static let contenders: [ArenaCandidate] = [
         ArenaCandidate(
-            engineLabel: "智核 A · 旗舰大参数",
-            host: "oai.endpoints.kepler.ai.cloud.ovh.net",
-            path: "/v1/chat/completions",
-            model: "gpt-oss-120b"
-        ),
-        ArenaCandidate(
-            engineLabel: "智核 B · 东方双语精研",
+            engineLabel: "智核 A · 东方深度推理（Qwen3.8）",
             host: "oai.endpoints.kepler.ai.cloud.ovh.net",
             path: "/v1/chat/completions",
             model: "Qwen3.8-27B"
         ),
         ArenaCandidate(
-            engineLabel: "智核 C · 极速多面推演",
-            host: "api.llm7.io",
+            engineLabel: "智核 B · 70B 旗舰全景（Llama-3.3）",
+            host: "oai.endpoints.kepler.ai.cloud.ovh.net",
             path: "/v1/chat/completions",
-            model: "gpt-4o-mini"
+            model: "Meta-Llama-3_3-70B-Instruct"
+        ),
+        ArenaCandidate(
+            engineLabel: "智核 C · 欧洲精炼智核（Mistral-3.2）",
+            host: "oai.endpoints.kepler.ai.cloud.ovh.net",
+            path: "/v1/chat/completions",
+            model: "Mistral-Small-3.2-24B-Instruct-2506"
+        ),
+        ArenaCandidate(
+            engineLabel: "智核 D · 毫秒极速通道",
+            host: "text.pollinations.ai",
+            path: "/openai",
+            model: "openai-fast"
         )
     ]
 

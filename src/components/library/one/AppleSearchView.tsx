@@ -1,84 +1,107 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Clock, ExternalLink, Loader2, Search, Upload, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Clock, Loader2, Search, ShieldCheck, Upload, X } from 'lucide-react';
 import type { Book } from '../../../types/index.ts';
 import type { ExternalRecord } from '../ExternalBookSearch.tsx';
 import { AppleGalleryBookCard, BookCover, LibraryBookCard } from './BookCover.tsx';
 import type { LibraryLocale } from './libraryTypes.ts';
 import {
+  ISLAMIC_OPEN_CLASSICS,
   hydrateIslamicClassicBook,
   matchIslamicClassics,
   searchFederatedIslamicAll,
   type IslamicOpenClassic,
 } from '../islamicOpenCatalog.ts';
 import {
-  buildContemporaryStudyGuideBook,
+  MODERN_CHINESE_OPEN_BOOKS,
+  getRecommendedOpenBooksForNotice,
   hydrateModernZhOpenBook,
-  matchContemporaryChineseBooks,
+  hydrateSingleWikisourceWork,
+  matchCopyrightedContemporaryNotice,
   matchModernZhOpenBooks,
+  searchModernChineseWikisource,
+  type LiveWikisourceHit,
   type ModernZhOpenBook,
 } from '../modernChineseCatalog.ts';
 
-const RECENT_SEARCHES_KEY = 'one_library_apple_recent_searches_v1';
+const RECENT_SEARCHES_KEY = 'one_library_apple_recent_searches_v2';
 const MAX_RECENT = 6;
 
-interface BrowseCategoryCard {
+type SearchScopeFilter = 'all' | 'modern_zh' | 'islamic' | 'web_open' | 'shelf';
+
+interface EditorialCategoryCard {
   id: string;
-  category: string;
+  kind: 'modern_fiction' | 'healing_essay' | 'drama_poetry' | 'islamic' | 'remote';
+  remoteCategory?: string;
+  eyebrow: string;
   title: { zh: string; en: string; ar: string };
   desc: { zh: string; en: string; ar: string };
-  tintLight: string;
-  tintDark: string;
+  countLabel: string;
 }
 
-const BROWSE_CATEGORIES: BrowseCategoryCard[] = [
+const EDITORIAL_CATEGORIES: EditorialCategoryCard[] = [
   {
-    id: 'modern_lit',
-    category: '文学',
-    title: { zh: '近代名家与小说', en: 'Modern Masters & Fiction', ar: 'الأدب والرواية الحديثة' },
-    desc: { zh: '鲁迅、晚清长篇与现当代经典', en: 'Modern novels & literary prose', ar: 'روائع الرواية والنثر الحديث' },
-    tintLight: '#F3EFE7',
-    tintDark: '#22201C',
+    id: 'cat_modern_fiction',
+    kind: 'modern_fiction',
+    eyebrow: 'MODERN FICTION · FULL TEXT',
+    title: { zh: '现代白话小说', en: 'Modern Chinese Fiction', ar: 'الرواية الصينية الحديثة' },
+    desc: { zh: '老舍《骆驼祥子》《猫城记》、萧红《呼兰河传》、鲁迅《呐喊》全本直读', en: 'Lao She, Xiao Hong, Lu Xun — instant full-text reading', ar: 'أبرز الروايات الصينية الحديثة للقراءة المباشرة' },
+    countLabel: '全本直读',
   },
   {
-    id: 'history_chronicle',
-    category: '历史',
-    title: { zh: '历史与传记', en: 'History & Chronicles', ar: 'التاريخ والتراجم' },
-    desc: { zh: '史记、演义与中外文明纪传', en: 'Dynastic chronicles & world history', ar: 'موسوعات التاريخ والحضارة' },
-    tintLight: '#EEF1EC',
-    tintDark: '#1C211D',
+    id: 'cat_healing_essay',
+    kind: 'healing_essay',
+    eyebrow: 'HEALING & TRAVEL PROSE',
+    title: { zh: '治愈散文与行旅', en: 'Healing Essays & Travel', ar: 'المقالات الوجدانية والرحلات' },
+    desc: { zh: '朱自清《背影》《欧游杂记》、萧红《商市街》、郁达夫《屐痕处处》、许地山《落花生》', en: 'Warm modern essays, travelogues & memoirs in Simplified Chinese', ar: 'خواطر السفر والحياة اليومية بالنثر الحديث' },
+    countLabel: '全本直读',
   },
   {
-    id: 'philosophy',
-    category: '哲学',
-    title: { zh: '哲学与思辨', en: 'Philosophy & Reflection', ar: 'الفلسفة والفكر' },
-    desc: { zh: '沉思录、人文典籍与思想经典', en: 'Stoic reflections & timeless thought', ar: 'كلاسيكيات الفلسفة والحكمة' },
-    tintLight: '#F3ECE4',
-    tintDark: '#241F1A',
+    id: 'cat_islamic',
+    kind: 'islamic',
+    eyebrow: 'OPEN ISLAMIC CORPUS',
+    title: { zh: '伊斯兰原典全本', en: 'Islamic Classics (AR / ZH / EN)', ar: 'المكتبة الإسلامية المفتوحة' },
+    desc: { zh: '古兰经阿中英三语全本、六大圣训集、脑威四十段、经注与中阿对照圣训百科', en: 'Trilingual Quran, Kutub al-Sittah, Nawawi 40 & Tafsirs', ar: 'القرآن الكريم والكتب الستة والتفاسير والأربعين النووية' },
+    countLabel: `${ISLAMIC_OPEN_CLASSICS.length} 部原典`,
   },
   {
-    id: 'biography',
-    category: '传记',
-    title: { zh: '人物与纪实', en: 'Biography & Memoir', ar: 'السير والمذكرات' },
-    desc: { zh: '名家生平、行迹与时代人物', en: 'Lives, letters & cultural figures', ar: 'تراجم الأعلام والمذكرات' },
-    tintLight: '#ECEFF4',
-    tintDark: '#1C2026',
+    id: 'cat_drama_poetry',
+    kind: 'drama_poetry',
+    eyebrow: 'DRAMA & MODERN POETRY',
+    title: { zh: '现代话剧与浪漫诗文', en: 'Modern Drama & Poetry', ar: 'المسرح والشعر الحديث' },
+    desc: { zh: '老舍《茶馆》全三幕、徐志摩《再别康桥》、戴望舒《雨巷》、鲁迅《野草》', en: 'Teahouse, Xu Zhimo, Dai Wangshu & Wild Grass', ar: 'مسرحية المقهى وروائع الشعر الصيني الحديث' },
+    countLabel: '全本直读',
   },
   {
-    id: 'language',
-    category: '语言学习',
-    title: { zh: '语言与辞书', en: 'Language & Philology', ar: 'اللغة والأدب العربي' },
-    desc: { zh: '古今文选、辞章与跨语种研读', en: 'Anthologies, philology & lexicons', ar: 'المعاجم وروائع البيان واللغة' },
-    tintLight: '#EFECE8',
-    tintDark: '#211F1D',
+    id: 'cat_philosophy',
+    kind: 'remote',
+    remoteCategory: '哲学',
+    eyebrow: 'THOUGHT & HUMANITIES',
+    title: { zh: '哲学与文明思辨', en: 'Philosophy & Humanities', ar: 'الفلسفة والفكر الإنساني' },
+    desc: { zh: '东西方思想经典、哲学沉思与文明对话馆藏', en: 'Stoic reflections & cross-civilization classics', ar: 'كلاسيكيات الفلسفة والحكمة العالمية' },
+    countLabel: '开放馆藏',
   },
   {
-    id: 'society',
-    category: '社会',
-    title: { zh: '社会与人文', en: 'Society & Culture', ar: 'المجتمع والثقافة' },
-    desc: { zh: '世情观察、政论与文明对话', en: 'Social essays & cultural studies', ar: 'دراسات اجتماعية وثقافية' },
-    tintLight: '#F4ECEB',
-    tintDark: '#241D1D',
+    id: 'cat_biography',
+    kind: 'remote',
+    remoteCategory: '传记',
+    eyebrow: 'BIOGRAPHY & MEMOIR',
+    title: { zh: '人物传记与纪实', en: 'Biography & Memoir', ar: 'السير والمذكرات' },
+    desc: { zh: '时代人物生平、书信回忆录与世界纪实文学', en: 'Lives, letters & modern documentary prose', ar: 'تراجم الأعلام والمذكرات الإنسانية' },
+    countLabel: '开放馆藏',
   },
+];
+
+const QUICK_SEARCH_CHIPS = [
+  '骆驼祥子',
+  '茶馆',
+  '呼兰河传',
+  '背影',
+  '欧游杂记',
+  '猫城记',
+  '古兰经',
+  '布哈里圣训',
+  '脑威四十段',
+  '治愈散文',
 ];
 
 function loadRecentSearches(): string[] {
@@ -113,10 +136,10 @@ export interface AppleSearchViewProps {
   onOpenExternalRecord: (record: ExternalRecord) => Promise<void>;
   onCloudDownloadExternal: (record: ExternalRecord) => Promise<void>;
   onInspectExternalRecord: (record: ExternalRecord) => void;
-  onOpenIslamicClassic?: (book: Book) => Promise<void> | void;
-  onOpenIslamicHall?: () => void;
-  onOpenModernZhHall?: () => void;
+  onOpenDirectBook?: (book: Book) => Promise<void> | void;
+  onStartPrepOverlay?: (info: { title: string; author: string; language?: string; status: string } | null) => void;
   onOpenImportModal?: () => void;
+  hideInlineInput?: boolean;
 }
 
 export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
@@ -134,31 +157,34 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   onOpenExternalRecord,
   onCloudDownloadExternal,
   onInspectExternalRecord,
-  onOpenIslamicClassic,
-  onOpenIslamicHall,
-  onOpenModernZhHall,
+  onOpenDirectBook,
+  onStartPrepOverlay,
   onOpenImportModal,
+  hideInlineInput = false,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
+  const [scope, setScope] = useState<SearchScopeFilter>('all');
   const [catalogResults, setCatalogResults] = useState<ExternalRecord[]>([]);
-  const [searchingCatalog, setSearchingCatalog] = useState(false);
-  const [hydratingClassicId, setHydratingClassicId] = useState<string | null>(null);
+  const [wikisourceHits, setWikisourceHits] = useState<LiveWikisourceHit[]>([]);
+  const [searchingRemote, setSearchingRemote] = useState(false);
+  const [hydratingId, setHydratingId] = useState<string | null>(null);
+  const [inlineError, setInlineError] = useState<string | null>(null);
 
-  // Category browse sub-view when idle
-  const [activeBrowseCat, setActiveBrowseCat] = useState<BrowseCategoryCard | null>(null);
-  const [browseBooks, setBrowseBooks] = useState<ExternalRecord[]>([]);
+  const [activeBrowseCat, setActiveBrowseCat] = useState<EditorialCategoryCard | null>(null);
+  const [browseRemoteBooks, setBrowseRemoteBooks] = useState<ExternalRecord[]>([]);
   const [loadingBrowse, setLoadingBrowse] = useState(false);
 
   const isEn = locale === 'en';
   const isAr = locale === 'ar';
 
   useEffect(() => {
+    if (hideInlineInput) return;
     const id = window.setTimeout(() => {
       inputRef.current?.focus();
     }, 40);
     return () => window.clearTimeout(id);
-  }, []);
+  }, [hideInlineInput]);
 
   const recordSearchTerm = useCallback((term: string) => {
     const clean = term.trim();
@@ -170,54 +196,13 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
     });
   }, []);
 
-  // Local shelf matches (instant) + Open Islamic Classics matches (0ms instant)
   const trimmedQuery = query.trim();
-  const matchedIslamicClassics = useMemo(
-    () => (trimmedQuery ? matchIslamicClassics(trimmedQuery) : []),
+
+  const copyrightedNotice = useMemo(
+    () => (trimmedQuery ? matchCopyrightedContemporaryNotice(trimmedQuery) : null),
     [trimmedQuery],
   );
-  const matchedModernZhOpen = useMemo(
-    () => (trimmedQuery ? matchModernZhOpenBooks(trimmedQuery) : []),
-    [trimmedQuery],
-  );
-  const matchedContemporaryZh = useMemo(
-    () => (trimmedQuery ? matchContemporaryChineseBooks(trimmedQuery) : []),
-    [trimmedQuery],
-  );
-  const handleReadModernZhOpen = useCallback(
-    async (spec: ModernZhOpenBook) => {
-      if (hydratingClassicId) return;
-      setHydratingClassicId(spec.id);
-      try {
-        const book = await hydrateModernZhOpenBook(spec);
-        if (onOpenIslamicClassic) {
-          await onOpenIslamicClassic(book);
-        } else {
-          onOpenShelfBook(book);
-        }
-      } finally {
-        setHydratingClassicId(null);
-      }
-    },
-    [hydratingClassicId, onOpenIslamicClassic, onOpenShelfBook],
-  );
-  const handleReadIslamicClassic = useCallback(
-    async (classic: IslamicOpenClassic) => {
-      if (hydratingClassicId) return;
-      setHydratingClassicId(classic.id);
-      try {
-        const book = await hydrateIslamicClassicBook(classic);
-        if (onOpenIslamicClassic) {
-          await onOpenIslamicClassic(book);
-        } else {
-          onOpenShelfBook(book);
-        }
-      } finally {
-        setHydratingClassicId(null);
-      }
-    },
-    [hydratingClassicId, onOpenIslamicClassic, onOpenShelfBook],
-  );
+
   const matchedShelfBooks = useMemo(() => {
     if (!trimmedQuery) return [];
     const q = trimmedQuery.toLowerCase();
@@ -225,83 +210,205 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
       (b) =>
         b.title.toLowerCase().includes(q) ||
         (b.author || '').toLowerCase().includes(q) ||
-        (b.description || '').toLowerCase().includes(q)
+        (b.description || '').toLowerCase().includes(q),
     );
   }, [shelfBooks, trimmedQuery]);
 
-  // Remote / full library catalog matches (debounced, de-branded, deduplicated)
+  const matchedModernZhOpen = useMemo(() => {
+    if (!trimmedQuery) return [];
+    const direct = matchModernZhOpenBooks(trimmedQuery);
+    if (!copyrightedNotice) return direct;
+    const rec = getRecommendedOpenBooksForNotice(copyrightedNotice);
+    const seen = new Set(direct.map((b) => b.id));
+    return [...direct, ...rec.filter((b) => !seen.has(b.id))];
+  }, [trimmedQuery, copyrightedNotice]);
+
+  const matchedIslamicClassics = useMemo(
+    () => (trimmedQuery ? matchIslamicClassics(trimmedQuery) : []),
+    [trimmedQuery],
+  );
+
+  const openBookDirectly = useCallback(
+    async (book: Book) => {
+      if (onOpenDirectBook) {
+        await onOpenDirectBook(book);
+      } else {
+        onOpenShelfBook(book);
+      }
+    },
+    [onOpenDirectBook, onOpenShelfBook],
+  );
+
+  const handleReadModernZh = useCallback(
+    async (spec: ModernZhOpenBook) => {
+      if (hydratingId) return;
+      setInlineError(null);
+      setHydratingId(spec.id);
+      onStartPrepOverlay?.({
+        title: spec.title,
+        author: spec.author,
+        language: 'zh',
+        status: `正在加载《${spec.title}》现代白话全本…`,
+      });
+      try {
+        const book = await hydrateModernZhOpenBook(spec, (status) => {
+          onStartPrepOverlay?.({ title: spec.title, author: spec.author, language: 'zh', status });
+        });
+        await openBookDirectly(book);
+      } catch (err) {
+        setInlineError(err instanceof Error ? err.message : `《${spec.title}》加载失败，请重试`);
+      } finally {
+        setHydratingId(null);
+        onStartPrepOverlay?.(null);
+      }
+    },
+    [hydratingId, onStartPrepOverlay, openBookDirectly],
+  );
+
+  const handleReadIslamicClassic = useCallback(
+    async (classic: IslamicOpenClassic) => {
+      if (hydratingId) return;
+      setInlineError(null);
+      setHydratingId(classic.id);
+      onStartPrepOverlay?.({
+        title: classic.title,
+        author: classic.author,
+        language: classic.language,
+        status: `正在同步《${classic.title}》开源原典全本…`,
+      });
+      try {
+        const book = await hydrateIslamicClassicBook(classic, (status) => {
+          onStartPrepOverlay?.({ title: classic.title, author: classic.author, language: classic.language, status });
+        });
+        await openBookDirectly(book);
+      } catch (err) {
+        setInlineError(err instanceof Error ? err.message : `《${classic.title}》加载失败，请重试`);
+      } finally {
+        setHydratingId(null);
+        onStartPrepOverlay?.(null);
+      }
+    },
+    [hydratingId, onStartPrepOverlay, openBookDirectly],
+  );
+
+  const handleReadWikisourceHit = useCallback(
+    async (hit: LiveWikisourceHit) => {
+      const key = `ws_${hit.pageid}`;
+      if (hydratingId) return;
+      setInlineError(null);
+      setHydratingId(key);
+      onStartPrepOverlay?.({
+        title: hit.simplifiedTitle,
+        author: '开放中文全本',
+        language: 'zh',
+        status: `正在展开《${hit.simplifiedTitle}》简体正文…`,
+      });
+      try {
+        const book = await hydrateSingleWikisourceWork(hit);
+        await openBookDirectly(book);
+      } catch (err) {
+        setInlineError(err instanceof Error ? err.message : '该条目暂无独立正文，试试其他结果');
+      } finally {
+        setHydratingId(null);
+        onStartPrepOverlay?.(null);
+      }
+    },
+    [hydratingId, onStartPrepOverlay, openBookDirectly],
+  );
+
+  // Unified Federated Live Search: Chinese Wikisource + Islamic Global APIs + ONE Backend Catalog
   useEffect(() => {
     if (!trimmedQuery) {
       setCatalogResults([]);
-      setSearchingCatalog(false);
+      setWikisourceHits([]);
+      setSearchingRemote(false);
+      setInlineError(null);
       return;
     }
     setActiveBrowseCat(null);
+    setInlineError(null);
     let cancelled = false;
     const ctrl = new AbortController();
     const timer = window.setTimeout(async () => {
-      setSearchingCatalog(true);
+      setSearchingRemote(true);
       try {
         const enc = encodeURIComponent(trimmedQuery);
-        const [resLocal, resLive, resIslamic] = await Promise.allSettled([
+        const [resLocal, resLive, resIslamic, resWikisource] = await Promise.allSettled([
           fetch(`/api/library/resource-search?q=${enc}`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
-            r.ok ? r.json() : null
+            r.ok ? r.json() : null,
           ),
           fetch(`/api/library/search?q=${enc}&limit=24`, { credentials: 'include', signal: ctrl.signal }).then((r) =>
-            r.ok ? r.json() : null
+            r.ok ? r.json() : null,
           ),
           searchFederatedIslamicAll(trimmedQuery, { signal: ctrl.signal }),
+          searchModernChineseWikisource(trimmedQuery, ctrl.signal),
         ]);
         if (cancelled) return;
 
         const merged: ExternalRecord[] = [];
         const seenTitleKeys = new Set<string>();
         const shelfTitleSet = new Set(matchedShelfBooks.map((b) => b.title.trim().toLowerCase()));
+        const modernTitleSet = new Set(matchedModernZhOpen.map((b) => b.title.trim().toLowerCase()));
 
         const pushList = (list: unknown) => {
           if (!Array.isArray(list)) return;
           for (const item of list as ExternalRecord[]) {
             if (!item?.id || !item?.title) continue;
             const norm = item.title.trim().toLowerCase();
-            if (!norm || seenTitleKeys.has(norm) || shelfTitleSet.has(norm)) continue;
+            if (!norm || seenTitleKeys.has(norm) || shelfTitleSet.has(norm) || modernTitleSet.has(norm)) continue;
             seenTitleKeys.add(norm);
             merged.push({ ...item, sourceName: item.sourceName || '' });
           }
         };
 
-        if (resIslamic.status === 'fulfilled' && resIslamic.value?.remoteBooks) {
-          pushList(resIslamic.value.remoteBooks);
-        }
+        if (resIslamic.status === 'fulfilled' && resIslamic.value?.remoteBooks) pushList(resIslamic.value.remoteBooks);
         if (resLocal.status === 'fulfilled' && resLocal.value?.results) pushList(resLocal.value.results);
         if (resLive.status === 'fulfilled' && resLive.value?.results) pushList(resLive.value.results);
 
-        setCatalogResults(merged.slice(0, 36));
-        if (merged.length > 0 || matchedShelfBooks.length > 0 || matchedIslamicClassics.length > 0) {
+        const wsRaw = resWikisource.status === 'fulfilled' ? resWikisource.value : [];
+        const wsClean = wsRaw.filter((h) => {
+          const norm = h.simplifiedTitle.trim().toLowerCase();
+          return !modernTitleSet.has(norm) && !shelfTitleSet.has(norm);
+        });
+
+        setCatalogResults(merged.slice(0, 32));
+        setWikisourceHits(wsClean);
+        if (
+          merged.length > 0 ||
+          wsClean.length > 0 ||
+          matchedShelfBooks.length > 0 ||
+          matchedModernZhOpen.length > 0 ||
+          matchedIslamicClassics.length > 0
+        ) {
           recordSearchTerm(trimmedQuery);
         }
       } catch {
-        if (!cancelled) setCatalogResults([]);
+        if (!cancelled) {
+          setCatalogResults([]);
+          setWikisourceHits([]);
+        }
       } finally {
-        if (!cancelled) setSearchingCatalog(false);
+        if (!cancelled) setSearchingRemote(false);
       }
-    }, 240);
+    }, 220);
 
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [trimmedQuery, matchedShelfBooks, recordSearchTerm]);
+  }, [trimmedQuery, matchedShelfBooks, matchedModernZhOpen, matchedIslamicClassics.length, recordSearchTerm]);
 
-  // Browse category loader
+  // Remote category loader (only for remote categories)
   useEffect(() => {
-    if (!activeBrowseCat) {
-      setBrowseBooks([]);
+    if (!activeBrowseCat || activeBrowseCat.kind !== 'remote' || !activeBrowseCat.remoteCategory) {
+      setBrowseRemoteBooks([]);
+      setLoadingBrowse(false);
       return;
     }
     let cancelled = false;
     setLoadingBrowse(true);
-    fetch(`/api/library/resource-browse?category=${encodeURIComponent(activeBrowseCat.category)}&lang=all`, {
+    fetch(`/api/library/resource-browse?category=${encodeURIComponent(activeBrowseCat.remoteCategory)}&lang=all`, {
       credentials: 'include',
     })
       .then((r) => (r.ok ? r.json() : null))
@@ -310,10 +417,10 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
         const rows: ExternalRecord[] = Array.isArray(data?.books)
           ? data.books.map((b: ExternalRecord) => ({ ...b, sourceName: '' }))
           : [];
-        setBrowseBooks(rows);
+        setBrowseRemoteBooks(rows);
       })
       .catch(() => {
-        if (!cancelled) setBrowseBooks([]);
+        if (!cancelled) setBrowseRemoteBooks([]);
       })
       .finally(() => {
         if (!cancelled) setLoadingBrowse(false);
@@ -333,80 +440,219 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
     saveRecentSearches([]);
   };
 
-  const hasResults =
-    matchedShelfBooks.length > 0 ||
-    matchedModernZhOpen.length > 0 ||
-    matchedContemporaryZh.length > 0 ||
-    matchedIslamicClassics.length > 0 ||
-    catalogResults.length > 0;
+  const showShelf = scope === 'all' || scope === 'shelf';
+  const showModernZh = scope === 'all' || scope === 'modern_zh';
+  const showIslamic = scope === 'all' || scope === 'islamic';
+  const showWebOpen = scope === 'all' || scope === 'web_open';
+
+  const totalMatches =
+    matchedShelfBooks.length +
+    matchedModernZhOpen.length +
+    matchedIslamicClassics.length +
+    wikisourceHits.length +
+    catalogResults.length;
+
+  const hasVisibleResults =
+    (showShelf && matchedShelfBooks.length > 0) ||
+    (showModernZh && matchedModernZhOpen.length > 0) ||
+    (showIslamic && matchedIslamicClassics.length > 0) ||
+    (showWebOpen && (wikisourceHits.length > 0 || catalogResults.length > 0));
+
+  // Reusable luxury vertical book cover card for instant-read modern Chinese / Islamic / Wikisource books
+  const renderInstantCoverCard = (opts: {
+    key: string;
+    title: string;
+    subtitle?: string;
+    author: string;
+    badge: string;
+    language: string;
+    busy: boolean;
+    onClick: () => void;
+  }) => (
+    <button
+      key={opts.key}
+      type="button"
+      disabled={Boolean(hydratingId)}
+      onClick={opts.onClick}
+      className="group text-start flex flex-col focus:outline-none cursor-pointer disabled:opacity-60"
+    >
+      <div className="relative w-full aspect-[2/3] rounded-[6px] overflow-hidden transition-transform duration-300 group-hover:-translate-y-1">
+        <BookCover
+          title={opts.title}
+          author={opts.author}
+          language={opts.language}
+          size="md"
+          className="!w-full !h-full"
+        />
+        {/* Subtle bottom pill */}
+        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 rounded-[5px] bg-black/72 backdrop-blur-md px-2 py-1 border border-white/10">
+          <span className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+            {opts.busy ? '同步中…' : opts.badge}
+          </span>
+          {opts.busy ? (
+            <Loader2 className="w-3 h-3 text-[var(--accent-brass)] animate-spin shrink-0" />
+          ) : (
+            <BookOpen className="w-3 h-3 text-[#F0EAE0]/80 group-hover:text-[var(--accent-brass)] shrink-0 transition-colors" />
+          )}
+        </div>
+      </div>
+      <div className="mt-2.5 space-y-0.5 min-w-0">
+        <div className="atelier-serif-zh text-[14px] font-medium leading-snug text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] line-clamp-1 transition-colors">
+          {opts.title}
+        </div>
+        {opts.subtitle ? (
+          <div dir={opts.language === 'ar' ? 'rtl' : 'ltr'} className="text-[12px] text-[var(--ink-stone)] truncate">
+            {opts.subtitle}
+          </div>
+        ) : (
+          <div className="text-[12px] text-[var(--ink-stone)] truncate">{opts.author}</div>
+        )}
+      </div>
+    </button>
+  );
 
   return (
-    <div className="max-w-[1080px] mx-auto pt-2 pb-16 space-y-10">
-      {/* Apple Books Search Header + Single Centered Search Input (Zero Extra Buttons) */}
-      <div className="space-y-5">
-        <h1 className="text-[28px] sm:text-[32px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F4F1EA]">
-          {isEn ? 'Search' : isAr ? 'بحث' : '搜索'}
-        </h1>
+    <div className="max-w-[1080px] mx-auto pt-1 pb-16 space-y-8">
+      {/* Header + Optional Inline Search Box (hidden when top bar already hosts the live input) */}
+      {!hideInlineInput && (
+        <div className="space-y-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <h1 className="atelier-serif-zh text-[26px] sm:text-[30px] font-medium tracking-tight text-[var(--ink-primary)]">
+              {isEn ? 'Search & Read Instantly' : isAr ? 'البحث والقراءة الفورية' : '全库直搜 · 点击即读'}
+            </h1>
+            {trimmedQuery && (
+              <span className="atelier-mono text-[11px] text-[var(--accent-brass)] tabular-nums">
+                {searchingRemote ? '全网同步检索中…' : `${totalMatches} 册可直读`}
+              </span>
+            )}
+          </div>
 
-        <form onSubmit={handleSubmit} className="relative max-w-2xl">
-          <Search
-            className={`w-[18px] h-[18px] absolute top-1/2 -translate-y-1/2 ${
-              isAr ? 'right-4' : 'left-4'
-            } text-[#868179] dark:text-[#9A948A] pointer-events-none`}
-          />
-          <input
-            ref={inputRef}
-            type="search"
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-            placeholder={
-              isEn
-                ? 'Search books, authors, or classics…'
-                : isAr
-                  ? 'ابحث عن كتاب أو مؤلف…'
-                  : '搜索书名、作者或经典著作…'
-            }
-            aria-label={isEn ? 'Search library' : isAr ? 'بحث في المكتبة' : '搜索图书馆'}
-            className={`w-full h-12 ${
-              isAr ? 'pr-11 pl-10' : 'pl-11 pr-10'
-            } rounded-lg text-[16px] bg-[#EFECE7] dark:bg-[#23211E] text-[#1C1B19] dark:text-[#F4F1EA] placeholder:text-[#8A857D] dark:placeholder:text-[#8E887E] border border-transparent focus:border-[#D4CFC6] dark:focus:border-white/[0.14] focus:bg-white dark:focus:bg-[#292723] outline-none transition-all duration-150`}
-          />
-          {query && (
-            <button
-              type="button"
-              onClick={() => {
-                onQueryChange('');
-                inputRef.current?.focus();
-              }}
-              aria-label={isEn ? 'Clear search' : isAr ? 'مسح البحث' : '清空搜索'}
-              className={`absolute top-1/2 -translate-y-1/2 ${
-                isAr ? 'left-3.5' : 'right-3.5'
-              } w-6 h-6 rounded-full flex items-center justify-center text-[#8A857D] hover:text-[#1C1B19] dark:hover:text-white hover:bg-black/[0.06] dark:hover:bg-white/[0.10] transition-colors`}
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </form>
-      </div>
+          <form onSubmit={handleSubmit} className="relative max-w-2xl">
+            <Search
+              className={`w-[17px] h-[17px] absolute top-1/2 -translate-y-1/2 ${
+                isAr ? 'right-4' : 'left-4'
+              } text-[var(--ink-stone)] pointer-events-none`}
+            />
+            <input
+              ref={inputRef}
+              type="search"
+              value={query}
+              onChange={(e) => onQueryChange(e.target.value)}
+              placeholder={
+                isEn
+                  ? 'Search modern novels, essays, Quran, Hadith, or any author…'
+                  : isAr
+                    ? 'ابحث عن أي كتاب أو مؤلف للقراءة الفورية…'
+                    : '搜现代小说、治愈散文、古兰经、圣训或任意作者，点开直接看…'
+              }
+              aria-label={isEn ? 'Search library' : isAr ? 'بحث في المكتبة' : '搜索图书馆'}
+              className={`w-full h-12 ${
+                isAr ? 'pr-11 pl-10' : 'pl-11 pr-10'
+              } rounded-[8px] text-[15px] bg-[var(--bg-elevated)] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] border border-[var(--hairline-strong)] focus:border-[var(--accent-brass)] outline-none transition-all duration-150`}
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  onQueryChange('');
+                  inputRef.current?.focus();
+                }}
+                aria-label={isEn ? 'Clear search' : isAr ? 'مسح البحث' : '清空搜索'}
+                className={`absolute top-1/2 -translate-y-1/2 ${
+                  isAr ? 'left-3.5' : 'right-3.5'
+                } w-6 h-6 rounded-full flex items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer`}
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </form>
+        </div>
+      )}
 
-      {/* STATE A: ACTIVE SEARCH RESULTS (Two Clean 4-Column Sections: 我的书架 + 全部书库) */}
+      {/* STATE A: ACTIVE UNIFIED SEARCH RESULTS */}
       {trimmedQuery ? (
-        <div className="space-y-12">
-          {/* Group 1: My Shelf */}
-          {matchedShelfBooks.length > 0 && (
-            <section className="space-y-5">
-              <div className="flex items-baseline justify-between border-b border-black/[0.07] dark:border-white/[0.08] pb-2.5">
-                <h2 className="text-[19px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
-                  {isEn ? 'My Library' : isAr ? 'مكتبتي' : '我的书架'}
-                </h2>
-                <span className="text-[12.5px] text-[#7A756D] dark:text-[#9A948B] tabular-nums">
-                  {matchedShelfBooks.length}
-                </span>
+        <div className="space-y-7">
+          {/* Sleek Scope Filter Pills */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] pb-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'all' as SearchScopeFilter, label: `全部可直读`, count: totalMatches },
+                  { id: 'modern_zh' as SearchScopeFilter, label: '现代中文', count: matchedModernZhOpen.length },
+                  { id: 'islamic' as SearchScopeFilter, label: '伊斯兰原典', count: matchedIslamicClassics.length },
+                  { id: 'web_open' as SearchScopeFilter, label: '全网开放全文', count: wikisourceHits.length + catalogResults.length },
+                  { id: 'shelf' as SearchScopeFilter, label: '我的书架', count: matchedShelfBooks.length },
+                ] as const
+              ).map((tab) => {
+                const active = scope === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setScope(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] text-[12px] transition-all cursor-pointer border ${
+                      active
+                        ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] border-transparent font-medium'
+                        : 'bg-[var(--bg-elevated)] text-[var(--ink-stone)] border-[var(--hairline)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && (
+                      <span className={`atelier-mono text-[10.5px] tabular-nums ${active ? 'opacity-85' : 'text-[var(--accent-brass)]'}`}>
+                        {tab.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            {searchingRemote && (
+              <span className="inline-flex items-center gap-1.5 atelier-mono text-[11px] text-[var(--accent-brass)]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>同步全网开放书库…</span>
+              </span>
+            )}
+          </div>
+
+          {/* Transparent Copyright Notice for Contemporary Protected Works (NO fake external cards!) */}
+          {copyrightedNotice && (
+            <div className="rounded-[10px] border border-[var(--accent-brass)]/35 bg-[var(--bg-elevated)] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <ShieldCheck className="w-4 h-4 text-[var(--accent-brass)] shrink-0 mt-0.5" />
+                <div className="text-[12.5px] leading-relaxed text-[var(--ink-stone)]">
+                  <span className="font-medium text-[var(--ink-primary)]">
+                    《{copyrightedNotice.title}》（{copyrightedNotice.author}）
+                  </span>
+                  为当代受版权保护出版物，ONE 严格合规不内置盗版文本。如你已拥有该书的正版 EPUB / PDF / TXT，点右侧导入即可在本阅读器完整阅读；下方已为你精选同风格（{copyrightedNotice.moodNote}）全本现代白话书，点击立即看。
+                </div>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
-                {matchedShelfBooks.map((book) => (
+              {onOpenImportModal && (
+                <button
+                  type="button"
+                  onClick={onOpenImportModal}
+                  className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-[6px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] text-[12px] font-medium transition-colors cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>导入本地正版直读</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {inlineError && (
+            <div className="rounded-[8px] border border-[var(--accent-vermilion)]/40 bg-[var(--accent-vermilion)]/10 px-4 py-2.5 text-[12.5px] text-[var(--ink-primary)]">
+              {inlineError}
+            </div>
+          )}
+
+          {/* UNIFIED 4-COLUMN LUXURY COVER GALLERY (Every card opens right inside OneBookReader!) */}
+          {hasVisibleResults ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-9">
+              {/* 1. User's own shelf matches */}
+              {showShelf &&
+                matchedShelfBooks.map((book) => (
                   <LibraryBookCard
-                    key={book.id}
+                    key={`shelf_${book.id}`}
                     book={book}
                     progress={getProgress(book)}
                     isSelected={selectedBookId === book.id}
@@ -415,234 +661,55 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                     onQuickRead={() => onOpenShelfBook(book)}
                   />
                 ))}
-              </div>
-            </section>
-          )}
 
-          {/* Group 1.2: Modern & Contemporary Chinese Literature Matches (大冰 / 萧红 / 朱自清 / 余华 / 李娟…) */}
-          {(matchedContemporaryZh.length > 0 || matchedModernZhOpen.length > 0) && (
-            <section className="space-y-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--hairline)] pb-2.5">
-                <h2 className="atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
-                  {isEn ? 'Modern & Contemporary Chinese Literature' : '现代中文文学 · 白话全本与当代热书'}
-                </h2>
-                <div className="flex items-center gap-3">
-                  <span className="atelier-mono text-[11.5px] text-[var(--accent-brass)] tabular-nums">
-                    {matchedContemporaryZh.length + matchedModernZhOpen.length}
-                  </span>
-                  {onOpenModernZhHall && (
-                    <button
-                      type="button"
-                      onClick={onOpenModernZhHall}
-                      className="text-[12px] text-[var(--accent-brass)] hover:underline cursor-pointer"
-                    >
-                      进入现代文学馆 →
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {matchedContemporaryZh.map((item) => (
-                  <div
-                    key={item.id}
-                    className="one-quantum-card flex flex-col justify-between rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3.5 hover:border-[var(--accent-brass)]/45 transition-all"
-                  >
-                    <div className="flex gap-3">
-                      <BookCover title={item.title} author={item.author} language="zh" size="sm" />
-                      <div className="min-w-0 flex-1">
-                        <div className="atelier-mono text-[10px] text-[var(--accent-brass)] truncate">
-                          当代热书 · {item.year}
-                        </div>
-                        <div className="mt-1 atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] truncate">
-                          {item.title}
-                        </div>
-                        <div className="text-[11.5px] text-[var(--ink-stone)]">{item.author}</div>
-                        <p className="mt-1 text-[11.5px] text-[var(--ink-stone)] line-clamp-2">{item.description}</p>
-                      </div>
-                    </div>
-                    <div className="mt-3 flex items-center justify-between gap-2 pt-2 border-t border-[var(--hairline)]">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const guide = buildContemporaryStudyGuideBook(item);
-                            if (onOpenIslamicClassic) void onOpenIslamicClassic(guide);
-                            else onOpenShelfBook(guide);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent-brass)] px-2.5 py-1 text-[11px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] cursor-pointer"
-                        >
-                          <BookOpen className="h-3 w-3" />
-                          <span>站内导读本</span>
-                        </button>
-                        {onOpenImportModal && (
-                          <button
-                            type="button"
-                            onClick={onOpenImportModal}
-                            className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--hairline-strong)] px-2 py-1 text-[11px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] cursor-pointer"
-                          >
-                            <Upload className="h-3 w-3" />
-                            <span>导入正版</span>
-                          </button>
-                        )}
-                      </div>
-                      <a
-                        href={item.wereadSearchUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] text-[var(--ink-archive)] hover:text-[var(--accent-brass)]"
-                      >
-                        <span>微信读书</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-                  </div>
-                ))}
-                {matchedModernZhOpen.map((spec) => {
-                  const busy = hydratingClassicId === spec.id;
-                  return (
-                    <div
-                      key={spec.id}
-                      className="one-quantum-card flex gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3.5 hover:border-[var(--accent-brass)]/45 transition-all"
-                    >
-                      <button
-                        type="button"
-                        disabled={Boolean(hydratingClassicId)}
-                        onClick={() => void handleReadModernZhOpen(spec)}
-                        className="shrink-0 cursor-pointer"
-                      >
-                        <BookCover title={spec.title} author={spec.author} language="zh" size="sm" />
-                      </button>
-                      <div className="min-w-0 flex-1 flex flex-col justify-between">
-                        <div>
-                          <div className="atelier-mono text-[10px] text-[var(--accent-brass)] truncate">
-                            {spec.badge}
-                          </div>
-                          <div className="mt-1 atelier-serif-zh text-[15px] font-medium text-[var(--ink-primary)] line-clamp-1">
-                            {spec.title}
-                          </div>
-                          <div className="text-[11.5px] text-[var(--ink-stone)]">{spec.author}</div>
-                        </div>
-                        <div className="mt-2 flex items-center justify-end">
-                          <button
-                            type="button"
-                            disabled={Boolean(hydratingClassicId)}
-                            onClick={() => void handleReadModernZhOpen(spec)}
-                            className="inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-3 py-1 text-[11.5px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] cursor-pointer disabled:opacity-50"
-                          >
-                            {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
-                            <span>{busy ? '同步中…' : '全本直读'}</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+              {/* 2. Modern Vernacular Chinese Full-Text Books (23 curated) */}
+              {showModernZh &&
+                matchedModernZhOpen.map((spec) =>
+                  renderInstantCoverCard({
+                    key: `mzh_${spec.id}`,
+                    title: spec.title,
+                    author: `${spec.author} · ${spec.year}`,
+                    badge: '现代全本直读',
+                    language: 'zh',
+                    busy: hydratingId === spec.id,
+                    onClick: () => void handleReadModernZh(spec),
+                  }),
+                )}
 
-          {/* Group 1.5: Instant Full-Text Open Islamic Classics (AlQuran / GitHub Hadith-API / HadeethEnc) */}
-          {matchedIslamicClassics.length > 0 && (
-            <section className="space-y-4">
-              <div className="flex items-baseline justify-between border-b border-[var(--hairline)] pb-2.5">
-                <h2 className="atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
-                  {isEn ? 'Islamic Open Classics (Instant Full-Text)' : isAr ? 'المكتبة الإسلامية المفتوحة' : '伊斯兰开源原典 · 点击即刻全本阅读'}
-                </h2>
-                <div className="flex items-center gap-3">
-                  <span className="atelier-mono text-[11.5px] text-[var(--accent-brass)] tabular-nums">
-                    {matchedIslamicClassics.length}
-                  </span>
-                  {onOpenIslamicHall && (
-                    <button
-                      type="button"
-                      onClick={onOpenIslamicHall}
-                      className="text-[12px] text-[var(--accent-brass)] hover:underline cursor-pointer"
-                    >
-                      {isEn ? 'Open Hall →' : '进入典籍馆 →'}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {matchedIslamicClassics.map((classic) => {
-                  const busy = hydratingClassicId === classic.id;
-                  return (
-                    <div
-                      key={classic.id}
-                      className="one-quantum-card flex gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)] p-3.5 hover:border-[var(--accent-brass)]/45 transition-all"
-                    >
-                      <button
-                        type="button"
-                        disabled={Boolean(hydratingClassicId)}
-                        onClick={() => void handleReadIslamicClassic(classic)}
-                        className="shrink-0 cursor-pointer"
-                      >
-                        <BookCover
-                          title={classic.language === 'ar' ? classic.titleAr : classic.title}
-                          author={classic.author}
-                          language={classic.language}
-                          size="sm"
-                        />
-                      </button>
-                      <div className="min-w-0 flex-1 flex flex-col justify-between">
-                        <div>
-                          <div className="atelier-mono text-[10px] text-[var(--accent-brass)]">
-                            {classic.sourceBadge} · {classic.sourceLabel}
-                          </div>
-                          <div className="mt-1 atelier-serif-zh text-[14.5px] font-medium text-[var(--ink-primary)] line-clamp-1">
-                            {classic.title}
-                          </div>
-                          <div dir="rtl" className="atelier-arabic text-[12.5px] text-[var(--ink-stone)] truncate">
-                            {classic.titleAr}
-                          </div>
-                        </div>
-                        <div className="mt-2 flex items-center justify-end">
-                          <button
-                            type="button"
-                            disabled={Boolean(hydratingClassicId)}
-                            onClick={() => void handleReadIslamicClassic(classic)}
-                            className="inline-flex items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-3 py-1 text-[11.5px] font-medium text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] cursor-pointer disabled:opacity-50"
-                          >
-                            {busy ? <Loader2 className="h-3 w-3 animate-spin" /> : <BookOpen className="h-3 w-3" />}
-                            <span>{busy ? '同步中…' : '立即阅读'}</span>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+              {/* 3. Open Islamic Classics (18 curated trilingual/Arabic/Chinese full-text) */}
+              {showIslamic &&
+                matchedIslamicClassics.map((classic) =>
+                  renderInstantCoverCard({
+                    key: `isl_${classic.id}`,
+                    title: classic.title,
+                    subtitle: classic.titleAr,
+                    author: classic.author,
+                    badge: classic.sourceBadge,
+                    language: classic.language,
+                    busy: hydratingId === classic.id,
+                    onClick: () => void handleReadIslamicClassic(classic),
+                  }),
+                )}
 
-          {/* Group 2: Full Catalog */}
-          <section className="space-y-5">
-            <div className="flex items-baseline justify-between border-b border-black/[0.07] dark:border-white/[0.08] pb-2.5">
-              <h2 className="text-[19px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
-                {isEn ? 'Book Store & Catalog' : isAr ? 'جميع الكتب' : '全部书库'}
-              </h2>
-              {!searchingCatalog && catalogResults.length > 0 && (
-                <span className="text-[12.5px] text-[#7A756D] dark:text-[#9A948B] tabular-nums">
-                  {catalogResults.length}
-                </span>
-              )}
-            </div>
+              {/* 4. Live Chinese Wikisource Open Full-Text Hits (auto Simplified + auto multi-chapter) */}
+              {showWebOpen &&
+                wikisourceHits.map((hit) =>
+                  renderInstantCoverCard({
+                    key: `ws_${hit.pageid}`,
+                    title: hit.simplifiedTitle,
+                    author: '开放中文全文 · 即点即读',
+                    badge: '全网白话直读',
+                    language: 'zh',
+                    busy: hydratingId === `ws_${hit.pageid}`,
+                    onClick: () => void handleReadWikisourceHit(hit),
+                  }),
+                )}
 
-            {searchingCatalog && catalogResults.length === 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
-                {Array.from({ length: 4 }).map((_, i) => (
-                  <div key={i} className="space-y-2.5">
-                    <div className="w-full aspect-[2/3] rounded-[5px] bg-black/[0.06] dark:bg-white/[0.07]" />
-                    <div className="h-3.5 w-3/4 rounded bg-black/[0.06] dark:bg-white/[0.07]" />
-                    <div className="h-3 w-1/2 rounded bg-black/[0.05] dark:bg-white/[0.06]" />
-                  </div>
-                ))}
-              </div>
-            ) : catalogResults.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
-                {catalogResults.map((record) => (
+              {/* 5. Federated IslamHouse / Internet Archive / Backend Catalog */}
+              {showWebOpen &&
+                catalogResults.map((record) => (
                   <AppleGalleryBookCard
-                    key={record.id}
+                    key={`ext_${record.id}`}
                     title={record.title}
                     author={record.author}
                     coverImage={record.coverImage}
@@ -653,9 +720,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                     isDownloading={cloudDownloadingIds.has(record.id)}
                     isInShelf={isRecordInShelf(record)}
                     locale={locale}
-                    onOpen={() => {
-                      void onOpenExternalRecord(record);
-                    }}
+                    onOpen={() => void onOpenExternalRecord(record)}
                     onCloudDownload={(e) => {
                       e.stopPropagation();
                       void onCloudDownloadExternal(record);
@@ -666,63 +731,112 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                     }}
                   />
                 ))}
-              </div>
-            ) : !hasResults ? (
-              <div className="py-16 text-center space-y-3">
-                <p className="text-[15px] text-[#6B665F] dark:text-[#A19B91]">
-                  {isEn
-                    ? `No books found for “${trimmedQuery}”.`
-                    : isAr
-                      ? `لم يتم العثور على كتب لـ «${trimmedQuery}».`
-                      : `未找到与「${trimmedQuery}」相关的书籍`}
-                </p>
+            </div>
+          ) : searchingRemote ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-9">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="space-y-2.5 animate-pulse">
+                  <div className="w-full aspect-[2/3] rounded-[6px] bg-[var(--bg-elevated)] border border-[var(--hairline)]" />
+                  <div className="h-3.5 w-3/4 rounded bg-[var(--bg-elevated)]" />
+                  <div className="h-3 w-1/2 rounded bg-[var(--bg-elevated)]" />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="py-16 text-center space-y-3">
+              <p className="text-[15px] text-[var(--ink-stone)]">
+                {isEn
+                  ? `No directly readable books found for “${trimmedQuery}”.`
+                  : `未找到与「${trimmedQuery}」匹配的开放全本`}
+              </p>
+              <div className="flex items-center justify-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
                     onQueryChange('');
                     inputRef.current?.focus();
                   }}
-                  className="text-[13.5px] font-medium text-[var(--accent-brass)] hover:underline cursor-pointer"
+                  className="text-[13px] font-medium text-[var(--accent-brass)] hover:underline cursor-pointer"
                 >
-                  {isEn ? 'Clear search' : isAr ? 'مسح البحث' : '清空搜索'}
+                  清空搜索
                 </button>
+                {onOpenImportModal && (
+                  <button
+                    type="button"
+                    onClick={onOpenImportModal}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] border border-[var(--hairline-strong)] text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>导入本地 EPUB / PDF</span>
+                  </button>
+                )}
               </div>
-            ) : (
-              <p className="py-6 text-[13.5px] text-[#8A857D] dark:text-[#9A948B]">
-                {isEn ? 'All matching books are already in your library above.' : '匹配书籍均已在上方「我的书架」中。'}
-              </p>
-            )}
-          </section>
+            </div>
+          )}
         </div>
       ) : activeBrowseCat ? (
-        /* STATE B: CATEGORY BROWSE GALLERY (Clean 4-Column Apple Cover Grid) */
+        /* STATE B: DIRECT-READ CATEGORY GALLERY */
         <section className="space-y-6">
-          <div className="space-y-2 border-b border-black/[0.07] dark:border-white/[0.08] pb-3">
+          <div className="space-y-2 border-b border-[var(--hairline)] pb-3">
             <button
               type="button"
               onClick={() => setActiveBrowseCat(null)}
-              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#7A756D] hover:text-[#1C1B19] dark:text-[#A19B91] dark:hover:text-[#F4F1EA] transition-colors"
+              className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[var(--ink-stone)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>{isEn ? 'Back to Search' : isAr ? 'العودة إلى البحث' : '返回搜索'}</span>
+              <span>{isEn ? 'Back to Search' : isAr ? 'العودة' : '返回搜索'}</span>
             </button>
-            <h2 className="text-[21px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
-              {activeBrowseCat.title[locale] || activeBrowseCat.title.zh}
-            </h2>
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="atelier-serif-zh text-[22px] font-medium tracking-tight text-[var(--ink-primary)]">
+                {activeBrowseCat.title[locale] || activeBrowseCat.title.zh}
+              </h2>
+              <span className="atelier-mono text-[11px] text-[var(--accent-brass)]">
+                {activeBrowseCat.eyebrow}
+              </span>
+            </div>
           </div>
 
-          {loadingBrowse ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
+          {activeBrowseCat.kind === 'islamic' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-9">
+              {ISLAMIC_OPEN_CLASSICS.map((classic) =>
+                renderInstantCoverCard({
+                  key: classic.id,
+                  title: classic.title,
+                  subtitle: classic.titleAr,
+                  author: classic.author,
+                  badge: classic.sourceBadge,
+                  language: classic.language,
+                  busy: hydratingId === classic.id,
+                  onClick: () => void handleReadIslamicClassic(classic),
+                }),
+              )}
+            </div>
+          ) : activeBrowseCat.kind !== 'remote' ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-9">
+              {MODERN_CHINESE_OPEN_BOOKS.filter((b) => b.category === activeBrowseCat.kind).map((spec) =>
+                renderInstantCoverCard({
+                  key: spec.id,
+                  title: spec.title,
+                  author: `${spec.author} · ${spec.year}`,
+                  badge: '现代全本直读',
+                  language: 'zh',
+                  busy: hydratingId === spec.id,
+                  onClick: () => void handleReadModernZh(spec),
+                }),
+              )}
+            </div>
+          ) : loadingBrowse ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-9">
               {Array.from({ length: 8 }).map((_, i) => (
-                <div key={i} className="space-y-2.5">
-                  <div className="w-full aspect-[2/3] rounded-[5px] bg-black/[0.06] dark:bg-white/[0.07]" />
-                  <div className="h-3.5 w-3/4 rounded bg-black/[0.06] dark:bg-white/[0.07]" />
+                <div key={i} className="space-y-2.5 animate-pulse">
+                  <div className="w-full aspect-[2/3] rounded-[6px] bg-[var(--bg-elevated)] border border-[var(--hairline)]" />
+                  <div className="h-3.5 w-3/4 rounded bg-[var(--bg-elevated)]" />
                 </div>
               ))}
             </div>
-          ) : browseBooks.length > 0 ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-7 gap-y-10">
-              {browseBooks.map((record) => (
+          ) : browseRemoteBooks.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-9">
+              {browseRemoteBooks.map((record) => (
                 <AppleGalleryBookCard
                   key={record.id}
                   title={record.title}
@@ -735,9 +849,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                   isDownloading={cloudDownloadingIds.has(record.id)}
                   isInShelf={isRecordInShelf(record)}
                   locale={locale}
-                  onOpen={() => {
-                    void onOpenExternalRecord(record);
-                  }}
+                  onOpen={() => void onOpenExternalRecord(record)}
                   onCloudDownload={(e) => {
                     e.stopPropagation();
                     void onCloudDownloadExternal(record);
@@ -750,37 +862,56 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
               ))}
             </div>
           ) : (
-            <p className="py-12 text-center text-[14px] text-[#8A857D]">
-              {isEn ? 'No books available in this section yet.' : '该分类书目正在同步中，请稍后再试。'}
+            <p className="py-12 text-center text-[14px] text-[var(--ink-stone)]">
+              该分类书目正在同步中，你也可以直接在顶部输入任意书名搜索直读。
             </p>
           )}
         </section>
       ) : (
-        /* STATE C: IDLE APPLE BOOKS SEARCH LANDING (Recent Searches + 6 Editorial Category Cards) */
-        <div className="space-y-10">
+        /* STATE C: IDLE NOIR ATELIER SEARCH LANDING */
+        <div className="space-y-9">
+          {/* Quick 1-Click Direct-Read Chips */}
+          <section className="space-y-3">
+            <div className="atelier-mono text-[10.5px] uppercase tracking-[0.16em] text-[var(--ink-archive)]">
+              {isEn ? 'INSTANT READ QUERIES' : '热门直读检索'}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_SEARCH_CHIPS.map((term) => (
+                <button
+                  key={term}
+                  type="button"
+                  onClick={() => onQueryChange(term)}
+                  className="one-quantum-pulse px-3 py-1.5 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                >
+                  {term}
+                </button>
+              ))}
+            </div>
+          </section>
+
           {recentSearches.length > 0 && (
             <section className="space-y-3 max-w-2xl">
               <div className="flex items-center justify-between">
-                <h2 className="text-[15px] font-semibold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
+                <h2 className="atelier-serif-zh text-[15px] font-medium tracking-tight text-[var(--ink-primary)]">
                   {isEn ? 'Recent Searches' : isAr ? 'عمليات البحث الأخيرة' : '最近搜索'}
                 </h2>
                 <button
                   type="button"
                   onClick={handleClearRecent}
-                  className="text-[12.5px] text-[#7A756D] hover:text-[#1C1B19] dark:text-[#9A948B] dark:hover:text-[#F2EFE8] transition-colors"
+                  className="text-[12px] text-[var(--ink-archive)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                 >
                   {isEn ? 'Clear' : isAr ? 'مسح' : '清除'}
                 </button>
               </div>
-              <div className="divide-y divide-black/[0.06] dark:divide-white/[0.07]">
+              <div className="divide-y divide-[var(--hairline)]">
                 {recentSearches.map((term) => (
                   <button
                     key={term}
                     type="button"
                     onClick={() => onQueryChange(term)}
-                    className="w-full py-2.5 flex items-center gap-3 text-start text-[14.5px] text-[#2C2A27] dark:text-[#E6E1D8] hover:text-[#1D4ED8] dark:hover:text-[#93C5FD] transition-colors"
+                    className="w-full py-2.5 flex items-center gap-3 text-start text-[14px] text-[var(--ink-primary)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                   >
-                    <Clock className="w-4 h-4 text-[#9B958C] shrink-0" />
+                    <Clock className="w-3.5 h-3.5 text-[var(--ink-archive)] shrink-0" />
                     <span className="truncate">{term}</span>
                   </button>
                 ))}
@@ -789,21 +920,29 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
           )}
 
           <section className="space-y-4">
-            <h2 className="text-[17px] font-bold tracking-tight text-[#1C1B19] dark:text-[#F2EFE8]">
-              {isEn ? 'Browse Categories' : isAr ? 'تصفح التصنيفات' : '浏览分类'}
+            <h2 className="atelier-serif-zh text-[18px] font-medium tracking-tight text-[var(--ink-primary)]">
+              {isEn ? 'Browse Instant-Read Collections' : isAr ? 'تصفح التصنيفات' : '按主题直读'}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {BROWSE_CATEGORIES.map((cat) => (
+              {EDITORIAL_CATEGORIES.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"
                   onClick={() => setActiveBrowseCat(cat)}
-                  className="group text-start rounded-lg p-5 border border-black/[0.05] dark:border-white/[0.07] transition-all duration-150 hover:-translate-y-0.5 hover:border-black/[0.12] dark:hover:border-white/[0.16] bg-[#F3EFE7] dark:bg-[#22201C]"
+                  className="one-quantum-card group text-start rounded-[10px] p-5 border border-[var(--hairline)] bg-[var(--bg-elevated)] hover:border-[var(--accent-brass)]/50 transition-all duration-200 cursor-pointer"
                 >
-                  <div className="text-[16px] font-semibold tracking-tight text-[#1C1B19] dark:text-[#F4F1EA]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="atelier-mono text-[9.5px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
+                      {cat.eyebrow}
+                    </span>
+                    <span className="atelier-mono text-[10px] text-[var(--ink-archive)]">
+                      {cat.countLabel}
+                    </span>
+                  </div>
+                  <div className="mt-2 atelier-serif-zh text-[17px] font-medium tracking-tight text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
                     {cat.title[locale] || cat.title.zh}
                   </div>
-                  <p className="mt-1.5 text-[12.5px] text-[#757068] dark:text-[#9E988E] leading-relaxed">
+                  <p className="mt-1.5 text-[12.5px] text-[var(--ink-stone)] leading-relaxed line-clamp-2">
                     {cat.desc[locale] || cat.desc.zh}
                   </p>
                 </button>

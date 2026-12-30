@@ -50,17 +50,13 @@ import { LibraryIntelligenceWorkspace } from './intel/LibraryIntelligenceWorkspa
 import type { ReaderFormat } from './one/engine/types.ts';
 import { importExternalRecord, type ExternalRecord } from './ExternalBookSearch.tsx';
 import { AppleSearchView } from './one/AppleSearchView.tsx';
-import { IslamicLibraryHall } from './one/IslamicLibraryHall.tsx';
-import { ModernChineseHall } from './one/ModernChineseHall.tsx';
 import {
   ISLAMIC_OPEN_CLASSICS,
   hydrateIslamicClassicBook,
   type IslamicOpenClassic,
 } from './islamicOpenCatalog.ts';
 import {
-  CONTEMPORARY_CHINESE_BOOKS,
   MODERN_CHINESE_OPEN_BOOKS,
-  buildContemporaryStudyGuideBook,
   hydrateModernZhOpenBook,
   type ModernZhOpenBook,
 } from './modernChineseCatalog.ts';
@@ -836,7 +832,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     return { indexed, skipped, failed };
   }, [books, shelfItems]);
 
-  // 打开伊斯兰开源经典（古兰经三语 / 六大圣训集 GitHub / HadeethEnc 中阿详解）：自动加入书架并直达 OneBookReader
+  // 打开任意开源全本（现代中文白话全本 / 伊斯兰原典全本 / 全网开放全文）：自动入架并丝滑直达 OneBookReader
+  const [homeCuratedTab, setHomeCuratedTab] = useState<'featured' | 'fiction' | 'essay' | 'islamic'>('featured');
+  const [readingPrepOverlay, setReadingPrepOverlay] = useState<{
+    title: string;
+    author: string;
+    language?: string;
+    status: string;
+  } | null>(null);
+  const topSearchInputRef = useRef<HTMLInputElement>(null);
   const [hydratingIslamicId, setHydratingIslamicId] = useState<string | null>(null);
   const handleOpenIslamicClassicBook = useCallback(
     async (book: Book) => {
@@ -853,11 +857,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     async (classic: IslamicOpenClassic) => {
       if (hydratingIslamicId) return;
       setHydratingIslamicId(classic.id);
+      setReadingPrepOverlay({
+        title: classic.title,
+        author: classic.author,
+        language: classic.language,
+        status: `正在同步《${classic.title}》开源原典全本…`,
+      });
       try {
-        const hydrated = await hydrateIslamicClassicBook(classic);
+        const hydrated = await hydrateIslamicClassicBook(classic, (status) => {
+          setReadingPrepOverlay({ title: classic.title, author: classic.author, language: classic.language, status });
+        });
         await handleOpenIslamicClassicBook(hydrated);
       } finally {
         setHydratingIslamicId(null);
+        setReadingPrepOverlay(null);
       }
     },
     [handleOpenIslamicClassicBook, hydratingIslamicId],
@@ -868,11 +881,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     async (spec: ModernZhOpenBook) => {
       if (hydratingModernId) return;
       setHydratingModernId(spec.id);
+      setReadingPrepOverlay({
+        title: spec.title,
+        author: spec.author,
+        language: 'zh',
+        status: `正在加载《${spec.title}》现代白话简体全本…`,
+      });
       try {
-        const hydrated = await hydrateModernZhOpenBook(spec);
+        const hydrated = await hydrateModernZhOpenBook(spec, (status) => {
+          setReadingPrepOverlay({ title: spec.title, author: spec.author, language: 'zh', status });
+        });
         await handleOpenIslamicClassicBook(hydrated);
       } finally {
         setHydratingModernId(null);
+        setReadingPrepOverlay(null);
       }
     },
     [handleOpenIslamicClassicBook, hydratingModernId],
@@ -1793,48 +1815,6 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           <button
             type="button"
             onClick={() => {
-              setNavSection('modern_zh');
-              setTabletSidebarOpen(false);
-            }}
-            className={navItemCls(navSection === 'modern_zh')}
-          >
-            {navSection === 'modern_zh' && activeEdge}
-            <BookOpen
-              className={`w-4 h-4 shrink-0 ${
-                navSection === 'modern_zh' ? 'text-[var(--accent-brass)]' : 'opacity-70'
-              }`}
-            />
-            <span className="truncate flex-1 text-start">
-              {locale === 'en' ? 'Modern Chinese' : locale === 'ar' ? 'الأدب الصيني الحديث' : '现代中文文学'}
-            </span>
-            <span className="atelier-mono text-[10px] text-[var(--accent-brass)]">
-              {MODERN_CHINESE_OPEN_BOOKS.length + CONTEMPORARY_CHINESE_BOOKS.length}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setNavSection('islamic');
-              setTabletSidebarOpen(false);
-            }}
-            className={navItemCls(navSection === 'islamic')}
-          >
-            {navSection === 'islamic' && activeEdge}
-            <BookMarked
-              className={`w-4 h-4 shrink-0 ${
-                navSection === 'islamic' ? 'text-[var(--accent-brass)]' : 'opacity-70'
-              }`}
-            />
-            <span className="truncate flex-1 text-start">
-              {locale === 'en' ? 'Islamic Library' : locale === 'ar' ? 'المكتبة الإسلامية' : '伊斯兰典籍馆'}
-            </span>
-            <span className="atelier-mono text-[10px] text-[var(--accent-brass)]">
-              {ISLAMIC_OPEN_CLASSICS.length}+
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
               setNavSection('intelligence');
               setTabletSidebarOpen(false);
             }}
@@ -2076,104 +2056,137 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
 
       {/* CENTER WORKSPACE (Shared fluid canvas tailored per breakpoint) */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
-        {/* Sleek Top Search & Utility Bar */}
-        {navSection !== 'search' && navSection !== 'external' ? (
-          <div className="px-4 sm:px-8 py-3 flex items-center gap-3 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/75 backdrop-blur-md">
+        {/* Always-Live Sleek Top Quantum Search & Utility Bar (Direct Type Anywhere -> Instant Read) */}
+        <div className="px-4 sm:px-8 py-3 flex items-center gap-3 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/82 backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => setTabletSidebarOpen(true)}
+            aria-label="Menu"
+            className="flex lg:hidden shrink-0 w-9 h-9 rounded-[6px] items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer transition-colors"
+          >
+            <Menu className="w-4 h-4 stroke-[1.6]" />
+          </button>
+          {(navSection !== 'home' || searchQuery.trim().length > 0) && (
             <button
               type="button"
-              onClick={() => setTabletSidebarOpen(true)}
-              aria-label="Menu"
-              className="flex lg:hidden shrink-0 w-9 h-9 rounded-[6px] items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer transition-colors"
+              onClick={() => {
+                setNavSection('home');
+                setSearchQuery('');
+              }}
+              aria-label={t.home}
+              className="flex lg:hidden shrink-0 items-center gap-1 px-2.5 h-8 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/50 transition-colors cursor-pointer"
             >
-              <Menu className="w-4 h-4 stroke-[1.6]" />
+              <ArrowLeft className={`w-3.5 h-3.5 ${uiRtl ? 'rotate-180' : ''}`} />
+              <span>{t.home}</span>
             </button>
-            {navSection !== 'home' && (
+          )}
+          <div className="relative flex-1 min-w-0 flex items-center">
+            <Search
+              className={`w-[15px] h-[15px] stroke-[1.65] absolute ${
+                uiRtl ? 'right-3' : 'left-3'
+              } text-[var(--accent-brass)] pointer-events-none`}
+            />
+            <input
+              ref={topSearchInputRef}
+              type="search"
+              value={searchQuery}
+              onFocus={() => {
+                if (navSection !== 'search' && navSection !== 'external') {
+                  // Keep smooth focus without disruptive jump when empty; typing switches immediately
+                }
+              }}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSearchQuery(val);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setSearchQuery('');
+                  if (navSection === 'search') setNavSection('home');
+                  topSearchInputRef.current?.blur();
+                } else if (e.key === 'Enter' && !searchQuery.trim()) {
+                  setNavSection('search');
+                }
+              }}
+              placeholder={
+                locale === 'en'
+                  ? 'Search modern Chinese, Islamic classics, or any book to read directly…'
+                  : locale === 'ar'
+                    ? 'ابحث عن أي كتاب أو مؤلف للقراءة المباشرة…'
+                    : '直接搜索书名、现代小说、散文、古兰经、圣训，点击即看…'
+              }
+              aria-label={locale === 'en' ? 'Search library' : '搜索图书馆'}
+              className={`w-full h-9 ${
+                uiRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'
+              } rounded-[7px] text-[13.5px] bg-[var(--bg-elevated)]/90 text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] border border-[var(--hairline-strong)] focus:border-[var(--accent-brass)] focus:bg-[var(--bg-elevated)] outline-none transition-all`}
+            />
+            {searchQuery ? (
               <button
                 type="button"
                 onClick={() => {
-                  setNavSection('home');
                   setSearchQuery('');
+                  if (navSection === 'search') setNavSection('home');
+                  topSearchInputRef.current?.focus();
                 }}
-                aria-label={t.home}
-                className="flex lg:hidden shrink-0 items-center gap-1 px-2.5 h-8 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[12px] font-medium text-[var(--ink-primary)] hover:border-[var(--accent-brass)]/50 transition-colors cursor-pointer"
+                aria-label="清空搜索"
+                className={`absolute ${
+                  uiRtl ? 'left-2' : 'right-2'
+                } w-5 h-5 rounded-full flex items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer`}
               >
-                <ArrowLeft className={`w-3.5 h-3.5 ${uiRtl ? 'rotate-180' : ''}`} />
-                <span>{t.home}</span>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setNavSection(navSection === 'search' ? 'home' : 'search')}
+                title="按主题直读"
+                className={`hidden sm:inline-flex items-center absolute ${
+                  uiRtl ? 'left-2' : 'right-2'
+                } px-1.5 py-0.5 rounded-[4px] atelier-mono text-[10px] text-[var(--ink-archive)] hover:text-[var(--accent-brass)] border border-[var(--hairline)] cursor-pointer`}
+              >
+                {navSection === 'search' ? '返回' : '发现'}
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setNavSection('search')}
-              className="flex-1 min-w-0 min-h-[38px] px-1 border-b border-[var(--hairline-strong)] hover:border-[var(--accent-brass)] focus-within:border-[var(--accent-brass)] flex items-center gap-2.5 text-[13.5px] text-[var(--ink-archive)] bg-transparent transition-colors text-start cursor-pointer"
-            >
-              <Search className="w-[15px] h-[15px] stroke-[1.55] text-[var(--ink-stone)] shrink-0" />
-              <span className="truncate">{searchQuery || t.searchPlaceholder}</span>
-            </button>
-            <button
-              type="button"
-              onClick={openLanguageFlashcards}
-              title={locale === 'en' ? 'Review due vocabulary flashcards in Language Center' : locale === 'ar' ? 'مراجعة بطاقات المفردات في مركز اللغات' : '前往语言中心复习生词闪卡'}
-              className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer ${
-                dueFlashcardsCount > 0
-                  ? 'border-[var(--accent-brass)]/35 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] hover:border-[var(--accent-brass)]/60'
-                  : 'border-[var(--hairline-strong)] bg-transparent text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/45 hover:text-[var(--ink-primary)]'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5 shrink-0 text-[var(--accent-brass)]" />
-              <span className="hidden sm:inline">
-                {locale === 'en' ? 'Cards' : locale === 'ar' ? 'البطاقات' : '闪卡'}
-              </span>
-              <span className="tabular-nums font-semibold">{dueFlashcardsCount}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setKnowledgeLinksOpen(true)}
-              aria-label={locale === 'en' ? 'Knowledge links' : locale === 'ar' ? 'روابط المعرفة' : '知识关联'}
-              title={locale === 'en' ? 'Knowledge Links (Books · Vocab · Notes · Research)' : locale === 'ar' ? 'روابط المعرفة' : '知识关联（书籍 · 词汇 · 批注 · 研究）'}
-              className="shrink-0 w-8 h-8 rounded-[6px] flex items-center justify-center border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
-            >
-              <Link2 className="w-3.5 h-3.5 stroke-[1.6]" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setImportModalOpen(true)}
-              aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
-              title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入书籍'}
-              className="shrink-0 inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[6px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] active:scale-[0.98] text-[12px] font-medium transition-all cursor-pointer"
-            >
-              <Upload className="w-3.5 h-3.5 stroke-[1.75]" />
-              <span className="hidden sm:inline">
-                {locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
-              </span>
-            </button>
-            {headerCommSlot}
           </div>
-        ) : (
-          <div className="flex lg:hidden items-center justify-between gap-2 px-4 pt-2.5 pb-1">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setTabletSidebarOpen(true)}
-                aria-label="Menu"
-                className="w-9 h-9 rounded-[6px] flex items-center justify-center text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer"
-              >
-                <Menu className="w-4 h-4 stroke-[1.6]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNavSection('home');
-                  setSearchQuery('');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[12px] font-medium text-[var(--ink-primary)] cursor-pointer"
-              >
-                <ArrowLeft className={`w-3.5 h-3.5 ${uiRtl ? 'rotate-180' : ''}`} />
-                <span>{t.home}</span>
-              </button>
-            </div>
-            {headerCommSlot}
-          </div>
-        )}
+          <button
+            type="button"
+            onClick={openLanguageFlashcards}
+            title={locale === 'en' ? 'Review due vocabulary flashcards in Language Center' : locale === 'ar' ? 'مراجعة بطاقات المفردات في مركز اللغات' : '前往语言中心复习生词闪卡'}
+            className={`shrink-0 inline-flex items-center gap-1.5 h-8 px-2.5 rounded-[6px] border text-[12px] font-medium transition-colors cursor-pointer ${
+              dueFlashcardsCount > 0
+                ? 'border-[var(--accent-brass)]/35 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] hover:border-[var(--accent-brass)]/60'
+                : 'border-[var(--hairline-strong)] bg-transparent text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/45 hover:text-[var(--ink-primary)]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5 shrink-0 text-[var(--accent-brass)]" />
+            <span className="hidden sm:inline">
+              {locale === 'en' ? 'Cards' : locale === 'ar' ? 'البطاقات' : '闪卡'}
+            </span>
+            <span className="tabular-nums font-semibold">{dueFlashcardsCount}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setKnowledgeLinksOpen(true)}
+            aria-label={locale === 'en' ? 'Knowledge links' : locale === 'ar' ? 'روابط المعرفة' : '知识关联'}
+            title={locale === 'en' ? 'Knowledge Links (Books · Vocab · Notes · Research)' : locale === 'ar' ? 'روابط المعرفة' : '知识关联（书籍 · 词汇 · 批注 · 研究）'}
+            className="shrink-0 w-8 h-8 rounded-[6px] flex items-center justify-center border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+          >
+            <Link2 className="w-3.5 h-3.5 stroke-[1.6]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setImportModalOpen(true)}
+            aria-label={locale === 'en' ? 'Import PDF or EPUB file' : locale === 'ar' ? 'استيراد ملف PDF أو EPUB' : '外部导入 PDF / EPUB 文件'}
+            title={locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入书籍'}
+            className="shrink-0 inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-[6px] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] active:scale-[0.98] text-[12px] font-medium transition-all cursor-pointer"
+          >
+            <Upload className="w-3.5 h-3.5 stroke-[1.75]" />
+            <span className="hidden sm:inline">
+              {locale === 'en' ? 'Import' : locale === 'ar' ? 'استيراد' : '导入'}
+            </span>
+          </button>
+          {headerCommSlot}
+        </div>
 
         {/* Main Scrollable Library Canvas */}
         <main className="one-library-main flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 pb-[calc(10rem+var(--one-safe-bottom,0px))] lg:pb-[calc(8rem+var(--one-safe-bottom,0px))] bg-transparent scroll-pb-40">
@@ -2607,128 +2620,146 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                   })()}
                 </section>
 
-                {/* Featured Modern Chinese Literature Strip right on Library Home */}
-                <section aria-label="现代中文文学馆" className="space-y-4 pt-2">
-                  <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2.5">
-                    <div>
-                      <div className="atelier-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
-                        MODERN VERNACULAR CHINESE · HEALING & CONTEMPORARY
-                      </div>
-                      <h2 className="mt-0.5 atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
-                        {locale === 'en' ? 'Modern Chinese Literature · Vernacular & Contemporary' : '现代中文文学馆 · 白话治愈与当代热书'}
-                      </h2>
+                {/* Unified Museum Curated Shelf — 100% Direct Full-Text Read, Zero Siloed Halls */}
+                <section aria-label="精选直读书架" className="space-y-5 pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--hairline)] pb-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'featured' as const, label: locale === 'en' ? 'Featured' : '精选直读' },
+                          { id: 'fiction' as const, label: locale === 'en' ? 'Modern Fiction' : '现代小说' },
+                          { id: 'essay' as const, label: locale === 'en' ? 'Healing & Travel' : '治愈散文' },
+                          { id: 'islamic' as const, label: locale === 'en' ? 'Islamic Classics' : '伊斯兰原典' },
+                        ] as const
+                      ).map((tab) => {
+                        const active = homeCuratedTab === tab.id;
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => setHomeCuratedTab(tab.id)}
+                            className={`px-3 py-1.5 rounded-[6px] text-[12.5px] transition-all cursor-pointer border ${
+                              active
+                                ? 'bg-[var(--accent-brass)] text-[var(--i2-on-brand)] border-transparent font-medium'
+                                : 'bg-[var(--bg-elevated)] text-[var(--ink-stone)] border-[var(--hairline)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)]'
+                            }`}
+                          >
+                            {tab.label}
+                          </button>
+                        );
+                      })}
                     </div>
                     <button
                       type="button"
-                      onClick={() => setNavSection('modern_zh')}
-                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-brass)] hover:opacity-80 transition-opacity cursor-pointer"
+                      onClick={() => {
+                        setNavSection('search');
+                        topSearchInputRef.current?.focus();
+                      }}
+                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--ink-stone)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                     >
-                      <span>{locale === 'en' ? 'Browse All (24)' : '进入现代文学馆（全本+当代热书）'}</span>
+                      <span>{locale === 'en' ? 'Search All Books' : '搜全库直读'}</span>
                       <ChevronRight className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
                     </button>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {MODERN_CHINESE_OPEN_BOOKS.slice(0, 4).map((spec) => {
-                      const busy = hydratingModernId === spec.id;
-                      return (
-                        <button
-                          key={spec.id}
-                          type="button"
-                          disabled={Boolean(hydratingModernId)}
-                          onClick={() => void handleQuickOpenModernZh(spec)}
-                          className="one-quantum-card group flex items-center gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/90 p-3 text-left hover:border-[var(--accent-brass)]/50 transition-all cursor-pointer disabled:opacity-60"
-                        >
-                          <BookCover title={spec.title} author={spec.author} language="zh" size="xs" />
-                          <div className="min-w-0 flex-1">
-                            <div className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
-                              {busy ? '正在同步全本…' : spec.badge}
-                            </div>
-                            <div className="mt-0.5 atelier-serif-zh text-[13.5px] font-medium text-[var(--ink-primary)] truncate group-hover:text-[var(--accent-brass)] transition-colors">
-                              {spec.title}
-                            </div>
-                            <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
-                              {spec.author} · 现代白话全本
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                    {CONTEMPORARY_CHINESE_BOOKS.slice(0, 2).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => void handleOpenIslamicClassicBook(buildContemporaryStudyGuideBook(item))}
-                        className="one-quantum-card group flex items-center gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/90 p-3 text-left hover:border-[var(--accent-brass)]/50 transition-all cursor-pointer"
-                      >
-                        <BookCover title={item.title} author={item.author} language="zh" size="xs" />
-                        <div className="min-w-0 flex-1">
-                          <div className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
-                            当代热书 · 站内精读导读
-                          </div>
-                          <div className="mt-0.5 atelier-serif-zh text-[13.5px] font-medium text-[var(--ink-primary)] truncate group-hover:text-[var(--accent-brass)] transition-colors">
-                            {item.title}
-                          </div>
-                          <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
-                            {item.author} · {item.genre}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </section>
 
-                {/* Featured Open Islamic Classics Strip right on Library Home */}
-                <section aria-label="伊斯兰典籍馆" className="space-y-4 pt-2">
-                  <div className="flex items-center justify-between border-b border-[var(--hairline)] pb-2.5">
-                    <div>
-                      <div className="atelier-mono text-[10px] uppercase tracking-[0.16em] text-[var(--accent-brass)]">
-                        OPEN ISLAMIC CORPUS · GITHUB & GLOBAL ARCHIVES
-                      </div>
-                      <h2 className="mt-0.5 atelier-serif-zh text-[19px] font-medium tracking-tight text-[var(--ink-primary)]">
-                        {locale === 'en' ? 'Islamic Classics Hall · Direct Read' : locale === 'ar' ? 'المكتبة الإسلامية المفتوحة' : '伊斯兰典籍馆 · 全球开源直读'}
-                      </h2>
+                  {homeCuratedTab === 'islamic' ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-8">
+                      {ISLAMIC_OPEN_CLASSICS.slice(0, 8).map((classic) => {
+                        const busy = hydratingIslamicId === classic.id;
+                        return (
+                          <button
+                            key={classic.id}
+                            type="button"
+                            disabled={Boolean(hydratingIslamicId || hydratingModernId)}
+                            onClick={() => void handleQuickOpenIslamicClassic(classic)}
+                            className="group text-start flex flex-col focus:outline-none cursor-pointer disabled:opacity-60"
+                          >
+                            <div className="relative w-full aspect-[2/3] rounded-[6px] overflow-hidden transition-transform duration-300 group-hover:-translate-y-1">
+                              <BookCover
+                                title={classic.language === 'ar' ? classic.titleAr : classic.title}
+                                author={classic.author}
+                                language={classic.language}
+                                size="md"
+                                className="!w-full !h-full"
+                              />
+                              <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 rounded-[5px] bg-black/72 backdrop-blur-md px-2 py-1 border border-white/10">
+                                <span className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                                  {busy ? '同步中…' : classic.sourceBadge}
+                                </span>
+                                {busy ? (
+                                  <Loader2 className="w-3 h-3 text-[var(--accent-brass)] animate-spin shrink-0" />
+                                ) : (
+                                  <BookOpen className="w-3 h-3 text-[#F0EAE0]/80 group-hover:text-[var(--accent-brass)] shrink-0" />
+                                )}
+                              </div>
+                            </div>
+                            <div className="mt-2.5 space-y-0.5 min-w-0">
+                              <div className="atelier-serif-zh text-[14px] font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] line-clamp-1 transition-colors">
+                                {classic.title}
+                              </div>
+                              <div dir="rtl" className="atelier-arabic text-[12px] text-[var(--ink-stone)] truncate">
+                                {classic.titleAr}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setNavSection('islamic')}
-                      className="inline-flex items-center gap-1 text-[12.5px] font-medium text-[var(--accent-brass)] hover:opacity-80 transition-opacity cursor-pointer"
-                    >
-                      <span>{locale === 'en' ? 'Explore All (18+ & 160K Archive)' : '进入典籍馆（全本+16万馆藏）'}</span>
-                      <ChevronRight className={`w-4 h-4 ${uiRtl ? 'rotate-180' : ''}`} />
-                    </button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {ISLAMIC_OPEN_CLASSICS.slice(0, 6).map((classic) => {
-                      const busy = hydratingIslamicId === classic.id;
-                      return (
-                        <button
-                          key={classic.id}
-                          type="button"
-                          disabled={Boolean(hydratingIslamicId)}
-                          onClick={() => void handleQuickOpenIslamicClassic(classic)}
-                          className="one-quantum-card group flex items-center gap-3.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/90 p-3 text-left hover:border-[var(--accent-brass)]/50 transition-all cursor-pointer disabled:opacity-60"
-                        >
-                          <BookCover
-                            title={classic.language === 'ar' ? classic.titleAr : classic.title}
-                            author={classic.author}
-                            language={classic.language}
-                            size="xs"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
-                              {busy ? '正在同步全本…' : classic.sourceBadge}
+                  ) : (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-x-6 gap-y-8">
+                      {(homeCuratedTab === 'featured'
+                        ? [
+                            ...MODERN_CHINESE_OPEN_BOOKS.slice(0, 6),
+                            MODERN_CHINESE_OPEN_BOOKS.find((b) => b.id === 'modern_zh_maochengji')!,
+                            MODERN_CHINESE_OPEN_BOOKS.find((b) => b.id === 'modern_zh_langman')!,
+                          ].filter(Boolean)
+                        : homeCuratedTab === 'fiction'
+                          ? MODERN_CHINESE_OPEN_BOOKS.filter((b) => b.category === 'modern_fiction').slice(0, 8)
+                          : MODERN_CHINESE_OPEN_BOOKS.filter(
+                              (b) => b.category === 'healing_essay' || b.category === 'drama_poetry',
+                            ).slice(0, 8)
+                      ).map((spec) => {
+                        const busy = hydratingModernId === spec.id;
+                        return (
+                          <button
+                            key={spec.id}
+                            type="button"
+                            disabled={Boolean(hydratingModernId || hydratingIslamicId)}
+                            onClick={() => void handleQuickOpenModernZh(spec)}
+                            className="group text-start flex flex-col focus:outline-none cursor-pointer disabled:opacity-60"
+                          >
+                            <div className="relative w-full aspect-[2/3] rounded-[6px] overflow-hidden transition-transform duration-300 group-hover:-translate-y-1">
+                              <BookCover
+                                title={spec.title}
+                                author={spec.author}
+                                language="zh"
+                                size="md"
+                                className="!w-full !h-full"
+                              />
+                              <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 rounded-[5px] bg-black/72 backdrop-blur-md px-2 py-1 border border-white/10">
+                                <span className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                                  {busy ? '同步中…' : '全本直读'}
+                                </span>
+                                {busy ? (
+                                  <Loader2 className="w-3 h-3 text-[var(--accent-brass)] animate-spin shrink-0" />
+                                ) : (
+                                  <BookOpen className="w-3 h-3 text-[#F0EAE0]/80 group-hover:text-[var(--accent-brass)] shrink-0" />
+                                )}
+                              </div>
                             </div>
-                            <div className="mt-0.5 atelier-serif-zh text-[13.5px] font-medium text-[var(--ink-primary)] truncate group-hover:text-[var(--accent-brass)] transition-colors">
-                              {classic.title}
+                            <div className="mt-2.5 space-y-0.5 min-w-0">
+                              <div className="atelier-serif-zh text-[14px] font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] line-clamp-1 transition-colors">
+                                {spec.title}
+                              </div>
+                              <div className="text-[12px] text-[var(--ink-stone)] truncate">
+                                {spec.author} · {spec.year}
+                              </div>
                             </div>
-                            <div dir="rtl" className="atelier-arabic text-[12px] text-[var(--ink-stone)] truncate">
-                              {classic.titleAr}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
 
                 {/* Quiet Home Bookshelf Section Header */}
@@ -2752,7 +2783,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- VIEW 1: MY LIBRARY ---- */}
-            {navSection === 'library' && (
+            {!searchQuery.trim() && navSection === 'library' && (
               <>
                 {/* My Bookshelf Header & Quiet Filter/Sort Controls */}
                 <section aria-label={t.myBookshelf} className="space-y-4">
@@ -2876,7 +2907,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- VIEW 2: EXPLORE ---- */}
-            {navSection === 'explore' && (
+            {!searchQuery.trim() && navSection === 'explore' && (
               <section className="space-y-4">
                 <div>
                   <h2 className="text-[22px] font-semibold tracking-tight">{t.explore}</h2>
@@ -3047,34 +3078,14 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             )}
 
             {/* ---- VIEW 3: READING HISTORY ---- */}
-            {navSection === 'history' && (
+            {!searchQuery.trim() && navSection === 'history' && (
               <section>
                 <h2 className="text-[22px] font-semibold tracking-tight">{t.history}</h2>
               </section>
             )}
 
-            {/* ---- VIEW 3.1: MODERN & CONTEMPORARY CHINESE LITERATURE HALL ---- */}
-            {navSection === 'modern_zh' && (
-              <ModernChineseHall
-                locale={locale}
-                onOpenModernBook={handleOpenIslamicClassicBook}
-                onOpenImportModal={() => setImportModalOpen(true)}
-              />
-            )}
-
-            {/* ---- VIEW 3.2: ISLAMIC CLASSICS & OPEN ARCHIVE HALL ---- */}
-            {navSection === 'islamic' && (
-              <IslamicLibraryHall
-                locale={locale}
-                onOpenClassicBook={handleOpenIslamicClassicBook}
-                onOpenExternalRecord={openExternalInReader}
-                onInspectExternalRecord={handleInspectExternalRecord}
-                openingExternalId={openingExternalId}
-              />
-            )}
-
             {/* ---- VIEW 3.5: ALL-BOOKS NOTES & HIGHLIGHTS HUB ---- */}
-            {navSection === 'intelligence' && (
+            {!searchQuery.trim() && navSection === 'intelligence' && (
               <LibraryIntelligenceWorkspace
                 theme={theme}
                 onOpenDoc={(docId, locator) => void openIntelDocument(docId, locator)}
@@ -3082,7 +3093,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               />
             )}
 
-            {navSection === 'notes' && (
+            {!searchQuery.trim() && navSection === 'notes' && (
               <LibraryNotesHub
                 entries={hydratedNotes}
                 books={books}
@@ -3093,8 +3104,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               />
             )}
 
-            {/* ---- VIEW 4: FULL-PAGE APPLE BOOKS SEARCH ---- */}
-            {(navSection === 'search' || navSection === 'external') && (
+            {/* ---- VIEW 4: UNIFIED INSTANT-READ SEARCH (Active whenever typing in top bar OR on Search view) ---- */}
+            {(navSection === 'search' || navSection === 'external' || searchQuery.trim().length > 0) && (
               <AppleSearchView
                 locale={locale}
                 query={searchQuery}
@@ -3114,15 +3125,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                 onOpenExternalRecord={openExternalInReader}
                 onCloudDownloadExternal={handleCloudDownloadExternal}
                 onInspectExternalRecord={handleInspectExternalRecord}
-                onOpenIslamicClassic={handleOpenIslamicClassicBook}
-                onOpenIslamicHall={() => setNavSection('islamic')}
-                onOpenModernZhHall={() => setNavSection('modern_zh')}
+                onOpenDirectBook={handleOpenIslamicClassicBook}
+                onStartPrepOverlay={setReadingPrepOverlay}
                 onOpenImportModal={() => setImportModalOpen(true)}
+                hideInlineInput
               />
             )}
 
             {/* ---- BOOK COLLECTION RENDERER (Grid / List / History Timeline) ---- */}
-            {navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' || navSection === 'islamic' || navSection === 'modern_zh' ? null : loading ? (
+            {searchQuery.trim().length > 0 || navSection === 'search' || navSection === 'external' || navSection === 'notes' || navSection === 'intelligence' ? null : loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-4 gap-3 sm:gap-5 pt-2">
                 {Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2.5">
@@ -3509,6 +3520,30 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               canDeleteBook={canDeleteUserBook(selectedBook, storageOwnerId)}
               onDeleteBook={handleDeleteBook}
             />
+          </div>
+        </div>
+      )}
+
+      {/* Immersive Quantum Noir Reading Prep Overlay while hydrating open-access full text */}
+      {readingPrepOverlay && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/72 backdrop-blur-md p-6">
+          <div className="one-quantum-beam w-full max-w-sm rounded-[14px] border border-[var(--accent-brass)]/40 bg-[var(--bg-elevated)]/95 p-6 flex flex-col items-center text-center shadow-2xl">
+            <BookCover
+              title={readingPrepOverlay.title}
+              author={readingPrepOverlay.author}
+              language={readingPrepOverlay.language || 'zh'}
+              size="md"
+            />
+            <div className="mt-4 atelier-serif-zh text-[18px] font-medium text-[var(--ink-primary)] line-clamp-2">
+              {readingPrepOverlay.title}
+            </div>
+            <div className="mt-1 text-[12.5px] text-[var(--ink-stone)]">
+              {readingPrepOverlay.author}
+            </div>
+            <div className="mt-4 inline-flex items-center gap-2 atelier-mono text-[11.5px] text-[var(--accent-brass)]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>{readingPrepOverlay.status}</span>
+            </div>
           </div>
         </div>
       )}

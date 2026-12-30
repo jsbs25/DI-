@@ -677,7 +677,7 @@ final class JarvisAppState: ObservableObject {
 // All underlying capabilities (ScreenCaptureKit live eyes, Relay, Permissions, Governance, Console) remain active inside EARTH ONE & Dynamic Island.
 
 struct EarthOneMainWindowView: View {
-    @ObservedObject var state: JarvisAppState
+    let state: JarvisAppState
 
     var body: some View {
         EarthOneNativeRootView(state: state)
@@ -692,8 +692,28 @@ struct EarthOneMainWindowView: View {
     }
 }
 
+final class EarthOneAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if let win = sender.windows.first(where: { $0.canBecomeMain }) {
+            win.makeKeyAndOrderFront(nil)
+            sender.activate(ignoringOtherApps: true)
+        }
+        return true
+    }
+}
+
 @main
 struct JarvisNativeApp: App {
+    @NSApplicationDelegateAdaptor(EarthOneAppDelegate.self) private var appDelegate
     @ObservedObject private var state = JarvisAppState.shared
     @ObservedObject private var wake = JarvisAlwaysOnWakeEngine.shared
 
@@ -1791,14 +1811,14 @@ struct JarvisNativeApp: App {
             EarthOneMainWindowView(state: state)
                 .onAppear {
                     DispatchQueue.main.async {
+                        NSApplication.shared.setActivationPolicy(.regular)
                         if let win = NSApplication.shared.windows.first(where: { $0.canBecomeMain }) {
-                            win.titleVisibility = .hidden
-                            win.titlebarAppearsTransparent = true
-                            win.styleMask.insert(.fullSizeContentView)
-                            // Keep titlebar dragging native without letting AppKit hijack SwiftUI button clicks
+                            // Do NOT mutate win.styleMask after SwiftUI constructs AppKitWindowHostingView
+                            // (mutating styleMask on macOS 26/27 invalidates NSThemeFrame responder chain & breaks clicks!).
                             win.isMovableByWindowBackground = false
-                            win.backgroundColor = .clear
-                            win.isOpaque = false
+                            win.ignoresMouseEvents = false
+                            win.isOpaque = true
+                            win.backgroundColor = .windowBackgroundColor
                             win.makeKeyAndOrderFront(nil)
                             NSApplication.shared.activate(ignoringOtherApps: true)
                         }

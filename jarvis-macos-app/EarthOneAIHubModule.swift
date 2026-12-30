@@ -448,10 +448,15 @@ final class EarthOneAIHubStore: ObservableObject {
             AIHubSlashSuggestion(id: "research", command: "/research ", title: "全网深研", subtitle: "多源检索与带引用的深度报告", icon: "globe.asia.australia.fill"),
             AIHubSlashSuggestion(id: "code", command: "/code ", title: "代码工程", subtitle: "架构设计、代码实现与画布输出", icon: "chevron.left.forwardslash.chevron.right"),
             AIHubSlashSuggestion(id: "writing", command: "/writing ", title: "深度写作", subtitle: "结构化长文、报告与润色", icon: "doc.text.fill"),
-            AIHubSlashSuggestion(id: "arena", command: "/arena ", title: "多模合议 PK", subtitle: "并行调度多套旗舰引擎同台对决并一键融合最强终稿", icon: "bolt.shield.fill"),
-            AIHubSlashSuggestion(id: "council", command: "/council ", title: "圆桌辩论", subtitle: "多智核专家同台交锋给决策建议", icon: "person.3.fill"),
-            AIHubSlashSuggestion(id: "futures", command: "/futures ", title: "平行未来", subtitle: "多分支未来情景推演与风险评估", icon: "arrow.triangle.branch"),
-            AIHubSlashSuggestion(id: "jarvis", command: "/jarvis ", title: "贾维斯接管", subtitle: "Level-4 自主操控浏览器与本机 Mac", icon: "cpu"),
+            AIHubSlashSuggestion(id: "arena", command: "/arena ", title: "多模合议 PK", subtitle: "并行调度多套 2026 旗舰引擎同台对决并一键融合终稿", icon: "bolt.shield.fill"),
+            AIHubSlashSuggestion(id: "council", command: "/council ", title: "圆桌辩论", subtitle: "3 位独立专家智能体同台交锋 + 主席裁决", icon: "person.3.fill"),
+            AIHubSlashSuggestion(id: "futures", command: "/futures ", title: "平行未来", subtitle: "乐观 / 基准 / 黑天鹅 3 线量化沙盘推演", icon: "arrow.triangle.branch"),
+            AIHubSlashSuggestion(id: "github", command: "/github ", title: "GitHub 开源雷达", subtitle: "实时检索全 GitHub 高星仓库、架构与 README", icon: "chevron.left.forwardslash.chevron.right"),
+            AIHubSlashSuggestion(id: "arxiv", command: "/arxiv ", title: "arXiv 前沿论文", subtitle: "实时检索最新学术论文摘要与链接", icon: "book.pages.fill"),
+            AIHubSlashSuggestion(id: "files", command: "/files ", title: "搜本机文件", subtitle: "通过 macOS Spotlight 毫秒检索电脑里的文件", icon: "folder.badge.magnifyingglass"),
+            AIHubSlashSuggestion(id: "clip", command: "/clip ", title: "分析剪贴板", subtitle: "读取当前及历史剪贴板内容并立即分析", icon: "doc.on.clipboard.fill"),
+            AIHubSlashSuggestion(id: "notes", command: "/notes ", title: "读 Apple 备忘录", subtitle: "桥接 macOS 原生备忘录列表与内容", icon: "note.text"),
+            AIHubSlashSuggestion(id: "jarvis", command: "/jarvis ", title: "贾维斯接管", subtitle: "Level-5 自主操控浏览器与本机 Mac", icon: "cpu"),
             AIHubSlashSuggestion(id: "tools", command: "/tools", title: "云端工具目录", subtitle: "打开 AI 工作室查看全部可用工具", icon: "wrench.and.screwdriver"),
             AIHubSlashSuggestion(id: "traces", command: "/traces", title: "执行轨迹", subtitle: "查看最近推理与工具调用轨迹", icon: "list.bullet.rectangle"),
             AIHubSlashSuggestion(id: "health", command: "/health", title: "引擎健康探针", subtitle: "实时检测云端、Ollama 与 3 级免 Key 节点", icon: "waveform.path.ecg"),
@@ -899,7 +904,7 @@ final class EarthOneAIHubStore: ObservableObject {
         let wantsDrawing = (effectiveMode == .draw) || JarvisWakeMatcher.isDrawingIntent(effectivePrompt)
         var outboundPrompt = effectivePrompt
 
-        // Rolls-Royce Stage 0: Exact Symbolic Math Verifier + Local Knowledge Base RAG Retrieval (<15ms on Mac!)
+        // Rolls-Royce Stage 0: Exact Symbolic Math Verifier + Hybrid RAG 2.0 + Autonomous Native MCP/GitHub/arXiv/Mac Tools (<15ms local!)
         var harnessContextBlocks: [String] = []
         if !wantsDrawing {
             if let exactMathHint = await EarthOneExactMathVerifier.computeExactHintIfApplicable(prompt: effectivePrompt) {
@@ -913,7 +918,20 @@ final class EarthOneAIHubStore: ObservableObject {
                 harnessContextBlocks.append(EarthOneLocalRAGStore.buildRAGPromptContext(hits: ragHits))
                 let docNames = Array(Set(ragHits.map(\.fileName))).prefix(3).joined(separator: "、")
                 updateAssistant(id: assistantId) { m in
-                    m.planSteps.append(AIHubPlanStep(id: "rr_rag", label: "本地知识库 RAG 召回", status: "done", detail: "\(ragHits.count) 片段 · \(docNames)"))
+                    m.planSteps.append(AIHubPlanStep(id: "rr_rag", label: "混合 RAG 2.0 召回（BM25+语义）", status: "done", detail: "\(ragHits.count) 片段 · \(docNames)"))
+                }
+            }
+            let toolBundle = await EarthOneAgenticToolLoop.runRelevantTools(prompt: effectivePrompt, mode: effectiveMode)
+            if !toolBundle.records.isEmpty {
+                harnessContextBlocks.append(toolBundle.contextText)
+                let toolCitations = toolBundle.citations.map { AIHubSourceCitation(id: $0.id, title: $0.title, url: $0.url) }
+                updateAssistant(id: assistantId) { m in
+                    for rec in toolBundle.records {
+                        m.planSteps.append(AIHubPlanStep(id: rec.id, label: rec.toolName, status: rec.succeeded ? "done" : "error", detail: rec.summary))
+                    }
+                    if !toolCitations.isEmpty {
+                        m.sources.append(contentsOf: toolCitations)
+                    }
                 }
             }
         }
@@ -960,6 +978,74 @@ final class EarthOneAIHubStore: ObservableObject {
                     m.thinkingSeconds = (elapsed * 10).rounded() / 10
                     m.tokensPerSecond = arenaEntries.first?.tokensPerSecond
                     m.content = arenaEntries.first?.content ?? ""
+                    m.statusNote = nil
+                }
+                persistCurrentSessionToVault()
+                return
+            }
+        }
+
+        // Mode: Native Multi-Agent Council (圆桌辩论 — 100% Zero-Cloud Capable!)
+        if effectiveMode == .council && !wantsDrawing && !Task.isCancelled {
+            updateAssistant(id: assistantId) { m in
+                m.model = "\(brandName) · 圆桌多智能体"
+                m.statusNote = "正在召集 3 位独立专家智能体同台交锋…"
+            }
+            if let councilRes = await EarthOneMultiAgentOrchestrator.runNativeCouncil(
+                prompt: effectivePrompt,
+                brandName: brandName,
+                onStep: { stepId, label, detail in
+                    self.updateAssistant(id: assistantId) { m in
+                        m.statusNote = "\(label) · \(detail)"
+                        if let idx = m.planSteps.firstIndex(where: { $0.id == stepId }) {
+                            m.planSteps[idx].status = "done"
+                            m.planSteps[idx].detail = detail
+                        } else {
+                            m.planSteps.append(AIHubPlanStep(id: stepId, label: label, status: "done", detail: detail))
+                        }
+                    }
+                }
+            ) {
+                let elapsed = max(0.3, CFAbsoluteTimeGetCurrent() - turnStartTime)
+                updateAssistant(id: assistantId) { m in
+                    m.councilTurns = councilRes.turns
+                    m.content = councilRes.synthesis
+                    m.thinkingSeconds = (elapsed * 10).rounded() / 10
+                    m.followups = EarthOneRollsRoyceBrain.buildGuaranteedFollowups(prompt: effectivePrompt, mode: .council, hasCode: false)
+                    m.statusNote = nil
+                }
+                persistCurrentSessionToVault()
+                return
+            }
+        }
+
+        // Mode: Native Futures Sandbox (未来沙盘 — 100% Zero-Cloud Capable!)
+        if effectiveMode == .futures && !wantsDrawing && !Task.isCancelled {
+            updateAssistant(id: assistantId) { m in
+                m.model = "\(brandName) · 未来沙盘引擎"
+                m.statusNote = "正在构建 1-5 年多时间线量化未来分支…"
+            }
+            if let futuresRes = await EarthOneMultiAgentOrchestrator.runNativeFuturesSandbox(
+                prompt: effectivePrompt,
+                brandName: brandName,
+                onStep: { stepId, label, detail in
+                    self.updateAssistant(id: assistantId) { m in
+                        m.statusNote = "\(label) · \(detail)"
+                        if let idx = m.planSteps.firstIndex(where: { $0.id == stepId }) {
+                            m.planSteps[idx].status = "done"
+                            m.planSteps[idx].detail = detail
+                        } else {
+                            m.planSteps.append(AIHubPlanStep(id: stepId, label: label, status: "done", detail: detail))
+                        }
+                    }
+                }
+            ) {
+                let elapsed = max(0.3, CFAbsoluteTimeGetCurrent() - turnStartTime)
+                updateAssistant(id: assistantId) { m in
+                    m.futureBranches = futuresRes.branches
+                    m.content = futuresRes.summaryMarkdown
+                    m.thinkingSeconds = (elapsed * 10).rounded() / 10
+                    m.followups = EarthOneRollsRoyceBrain.buildGuaranteedFollowups(prompt: effectivePrompt, mode: .futures, hasCode: false)
                     m.statusNote = nil
                 }
                 persistCurrentSessionToVault()
@@ -2756,14 +2842,7 @@ struct CompleteAIHubView: View {
                     .allowsHitTesting(false)
             }
 
-            // Rolls-Royce Instant Command Palette (⌘K)
-            if hub.showCommandPalette {
-                Color.black.opacity(palette.isDark ? 0.45 : 0.20)
-                    .ignoresSafeArea()
-                    .onTapGesture { hub.showCommandPalette = false }
-                commandPaletteOverlay
-                    .transition(.scale(scale: 0.96).combined(with: .opacity))
-            }
+            // App-wide ⌘K Command Palette is now hosted globally at EarthOneNativeRootView
         }
         .background(Color.clear)
         .onDrop(of: [.fileURL], isTargeted: $hub.isDraggingFiles) { providers in
@@ -3189,12 +3268,42 @@ struct CompleteAIHubView: View {
                         .foregroundStyle(palette.primaryText.opacity(0.86))
                 }
 
-                Text("\(vault.effectiveBrandName) · 超脑自动调度 · 贾维斯 Level-5")
+                Text("\(vault.effectiveBrandName) · Hyper-Nexus v94 · 2026 旗舰多模路由 × 原生 MCP × 混合 RAG 2.0")
                     .font(.system(size: 11.5, weight: .regular))
-                    .tracking(0.6)
-                    .foregroundStyle(palette.secondaryText.opacity(0.74))
+                    .tracking(0.5)
+                    .foregroundStyle(palette.secondaryText.opacity(0.78))
+
+                // 1-Click Hyper-Nexus Capability Launch Strip (Zero Click-Loss, 100% Native!)
+                HStack(spacing: 8) {
+                    heroCapabilityPill(icon: "chevron.left.forwardslash.chevron.right", title: "GitHub 雷达") {
+                        hub.promptInput = "/github "
+                    }
+                    heroCapabilityPill(icon: "globe.asia.australia.fill", title: "5路全网深研") {
+                        hub.taskMode = .research
+                        hub.webSearchPref = "always"
+                    }
+                    heroCapabilityPill(icon: "person.3.fill", title: "圆桌辩论") {
+                        hub.taskMode = .council
+                    }
+                    heroCapabilityPill(icon: "chart.xyaxis.line", title: "未来沙盘") {
+                        hub.taskMode = .futures
+                    }
+                    heroCapabilityPill(icon: "bolt.shield.fill", title: "多模 PK") {
+                        hub.taskMode = .arena
+                    }
+                    heroCapabilityPill(icon: "terminal.fill", title: "代码沙盒") {
+                        hub.taskMode = .build
+                    }
+                }
+                .padding(.top, 10)
+
+                EarthOneLiveVitalsPillBar(palette: palette) {
+                    hub.studioTab = .advanced
+                    hub.showStudioSheet = true
+                }
+                .padding(.top, 6)
             }
-            .padding(.bottom, 22)
+            .padding(.bottom, 18)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -4057,6 +4166,7 @@ struct CompleteAIHubView: View {
                             .foregroundStyle(micRecognizer.isListening ? .red : palette.primaryText)
                             .frame(width: 32, height: 32)
                             .background(palette.surface, in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help("开启实时语音通话（全双工随时可打断）")
@@ -4068,6 +4178,7 @@ struct CompleteAIHubView: View {
                                 .frame(width: 32, height: 32)
                                 .background(palette.inkButton, in: Circle())
                                 .foregroundStyle(palette.inkButtonText)
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
                         .help("停止生成")
@@ -4079,6 +4190,7 @@ struct CompleteAIHubView: View {
                                 .frame(width: 32, height: 32)
                                 .background(canSend ? palette.inkButton : palette.surface, in: Circle())
                                 .foregroundStyle(canSend ? palette.inkButtonText : palette.secondaryText.opacity(0.6))
+                                .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
                         .disabled(!canSend)
@@ -4406,6 +4518,8 @@ struct CompleteAIHubView: View {
                 TextField("项目知识库背景资料（可选，自动注入该项目内每次对话）…", text: $vault.draftProjectNotes)
                     .textFieldStyle(.roundedBorder)
 
+                EarthOneWebAndGitHubRAGIngestBar()
+
                 if vault.projects.isEmpty {
                     Text("暂无自定义项目，新建后可在历史侧栏一键按项目切换工作空间。").font(.system(size: 11.5)).foregroundStyle(.secondary)
                 } else {
@@ -4631,8 +4745,12 @@ struct CompleteAIHubView: View {
 
             Divider()
 
+            EarthOneNativeMCPStudioPanel()
+
+            Divider()
+
             VStack(alignment: .leading, spacing: 8) {
-                Text("MCP 外部工具扩展节点").font(.system(size: 13.5, weight: .semibold))
+                Text("云端 MCP 扩展节点（登录同步）").font(.system(size: 13.5, weight: .semibold))
                 HStack(spacing: 8) {
                     TextField("节点名称", text: Binding(
                         get: { AIHubObservabilityStore.shared.newMcpName },
@@ -4738,6 +4856,8 @@ struct CompleteAIHubView: View {
 
     private var advancedTab: some View {
         VStack(alignment: .leading, spacing: 14) {
+            EarthOneHyperProviderHubPanel()
+
             Divider()
 
             // Sovereign Own Image Generation Engine Config (Zero Free Pollinations!)
