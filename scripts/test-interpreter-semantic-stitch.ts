@@ -84,7 +84,7 @@ console.log('Interpreter semantic stitch regressions passed.');
 const lateRevision = stitchSemanticParagraphs([
   caption({ id: 'teacher-1', sourceText: 'الدرس يبدأ الآن', translatedText: '课程现在开始', startMs: 0, speakerId: 'teacher', speakerLabel: '老师' }),
   caption({ id: 'student-1', sourceText: 'عندي سؤال', translatedText: '我有一个问题', startMs: 2_000, speakerId: 'student', speakerLabel: '学生' }),
-  caption({ id: 'teacher-1', sourceText: 'الدرس بدأ الآن', translatedText: '课程已经开始', startMs: 0, endMs: 1_800, speakerId: 'teacher', speakerLabel: '老师' }),
+  caption({ id: 'teacher-1', sourceText: 'الدرس بدأ الآن', translatedText: '课程已经开始', startMs: 2_500, endMs: 4_300, speakerId: 'teacher', speakerLabel: '老师' }),
 ]);
 assert.equal(lateRevision.length, 2);
 assert.equal(lateRevision[0].speakerId, 'teacher');
