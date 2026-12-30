@@ -626,13 +626,49 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         readerLocation?: BookReadingLocation | null;
       }
     ) => {
-      const shelf = shelfByBookId.get(book.id);
-      const local = loadBookProgress(book.id, storageOwnerId);
-      const format: ReaderFormat = isPdfBook(book) ? 'pdf' : isEpubBook(book) ? 'epub' : 'text';
-      const legacyLocation = shelf ? fromLegacyShelfProgress(book.id, format, shelf) : null;
-      const localLocation = await loadBookReaderLocation(book.id, storageOwnerId);
-      const intelLocation = intelDocumentOwnersRef.current.get(book.id) === storageOwnerId
-        ? intelReaderLocationsRef.current.get(book.id)
+      // Auto re-hydrate open-access modern Chinese or Islamic full-text books if reloaded from metadata-only cache
+      let resolvedBook = book;
+      if (
+        !isPdfBook(resolvedBook) &&
+        !isEpubBook(resolvedBook) &&
+        (!Array.isArray(resolvedBook.chapters) || resolvedBook.chapters.length === 0)
+      ) {
+        const modernSpec = MODERN_CHINESE_OPEN_BOOKS.find((m) => m.id === resolvedBook.id);
+        const islamicSpec = ISLAMIC_OPEN_CLASSICS.find((c) => c.id === resolvedBook.id);
+        if (modernSpec || islamicSpec) {
+          setBookOpenError(null);
+          setReadingPrepOverlay({
+            title: resolvedBook.title,
+            author: resolvedBook.author || '',
+            language: resolvedBook.language,
+            status: `正在重新装载《${resolvedBook.title}》完整全本…`,
+          });
+          try {
+            const hydrated = modernSpec
+              ? await hydrateModernZhOpenBook(modernSpec, (status) =>
+                  setReadingPrepOverlay({ title: resolvedBook.title, author: resolvedBook.author || '', language: 'zh', status }),
+                )
+              : await hydrateIslamicClassicBook(islamicSpec!, (status) =>
+                  setReadingPrepOverlay({ title: resolvedBook.title, author: resolvedBook.author || '', language: islamicSpec!.language, status }),
+                );
+            resolvedBook = { ...hydrated, ownerId: storageOwnerId };
+            setBooks((prev) => [resolvedBook, ...prev.filter((b) => b.id !== resolvedBook.id)]);
+          } catch (err) {
+            setBookOpenError(err instanceof Error ? err.message : `《${resolvedBook.title}》加载失败，请稍后重试`);
+            setReadingPrepOverlay(null);
+            return;
+          } finally {
+            setReadingPrepOverlay(null);
+          }
+        }
+      }
+      const shelf = shelfByBookId.get(resolvedBook.id);
+      const local = loadBookProgress(resolvedBook.id, storageOwnerId);
+      const format: ReaderFormat = isPdfBook(resolvedBook) ? 'pdf' : isEpubBook(resolvedBook) ? 'epub' : 'text';
+      const legacyLocation = shelf ? fromLegacyShelfProgress(resolvedBook.id, format, shelf) : null;
+      const localLocation = await loadBookReaderLocation(resolvedBook.id, storageOwnerId);
+      const intelLocation = intelDocumentOwnersRef.current.get(resolvedBook.id) === storageOwnerId
+        ? intelReaderLocationsRef.current.get(resolvedBook.id)
         : null;
       const locationCandidates = [shelf?.readerLocation, legacyLocation, intelLocation, localLocation]
         .filter((value): value is BookReadingLocation => Boolean(value))
@@ -643,10 +679,10 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         typeof explicitOverride?.chapterIndex === 'number' && explicitOverride.chapterIndex >= 0
           ? explicitOverride.chapterIndex
           : chapterId
-            ? Math.max(0, (book.chapters || []).findIndex((c) => c.id === chapterId))
+            ? Math.max(0, (resolvedBook.chapters || []).findIndex((c) => c.id === chapterId))
             : 0;
       setReadingSession({
-        book,
+        book: resolvedBook,
         initialChapterIndex,
         initialSegmentIndex:
           segmentIndex ??
@@ -840,6 +876,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     language?: string;
     status: string;
   } | null>(null);
+  const [bookOpenError, setBookOpenError] = useState<string | null>(null);
   const topSearchInputRef = useRef<HTMLInputElement>(null);
   const [hydratingIslamicId, setHydratingIslamicId] = useState<string | null>(null);
   const handleOpenIslamicClassicBook = useCallback(
@@ -856,6 +893,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const handleQuickOpenIslamicClassic = useCallback(
     async (classic: IslamicOpenClassic) => {
       if (hydratingIslamicId) return;
+      setBookOpenError(null);
       setHydratingIslamicId(classic.id);
       setReadingPrepOverlay({
         title: classic.title,
@@ -868,6 +906,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           setReadingPrepOverlay({ title: classic.title, author: classic.author, language: classic.language, status });
         });
         await handleOpenIslamicClassicBook(hydrated);
+      } catch (err) {
+        setBookOpenError(err instanceof Error ? err.message : `同步《${classic.title}》失败，请稍后重试`);
       } finally {
         setHydratingIslamicId(null);
         setReadingPrepOverlay(null);
@@ -880,6 +920,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
   const handleQuickOpenModernZh = useCallback(
     async (spec: ModernZhOpenBook) => {
       if (hydratingModernId) return;
+      setBookOpenError(null);
       setHydratingModernId(spec.id);
       setReadingPrepOverlay({
         title: spec.title,
@@ -892,6 +933,8 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
           setReadingPrepOverlay({ title: spec.title, author: spec.author, language: 'zh', status });
         });
         await handleOpenIslamicClassicBook(hydrated);
+      } catch (err) {
+        setBookOpenError(err instanceof Error ? err.message : `同步《${spec.title}》失败，请稍后重试`);
       } finally {
         setHydratingModernId(null);
         setReadingPrepOverlay(null);
@@ -2088,7 +2131,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
             />
             <input
               ref={topSearchInputRef}
-              type="search"
+              type="text"
               value={searchQuery}
               onFocus={() => {
                 if (navSection !== 'search' && navSection !== 'external') {
@@ -2682,15 +2725,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 size="md"
                                 className="!w-full !h-full"
                               />
-                              <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 rounded-[5px] bg-black/72 backdrop-blur-md px-2 py-1 border border-white/10">
-                                <span className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                              <div className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-1 rounded-[5px] bg-black/75 backdrop-blur-md px-2 py-0.5 border border-[var(--accent-brass)]/35">
+                                {busy ? (
+                                  <Loader2 className="w-2.5 h-2.5 text-[var(--accent-brass)] animate-spin shrink-0" />
+                                ) : (
+                                  <BookOpen className="w-2.5 h-2.5 text-[var(--accent-brass)] shrink-0" />
+                                )}
+                                <span className="atelier-mono text-[9.5px] text-[#F0EAE0] truncate max-w-[96px]">
                                   {busy ? '同步中…' : classic.sourceBadge}
                                 </span>
-                                {busy ? (
-                                  <Loader2 className="w-3 h-3 text-[var(--accent-brass)] animate-spin shrink-0" />
-                                ) : (
-                                  <BookOpen className="w-3 h-3 text-[#F0EAE0]/80 group-hover:text-[var(--accent-brass)] shrink-0" />
-                                )}
                               </div>
                             </div>
                             <div className="mt-2.5 space-y-0.5 min-w-0">
@@ -2736,15 +2779,15 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
                                 size="md"
                                 className="!w-full !h-full"
                               />
-                              <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 rounded-[5px] bg-black/72 backdrop-blur-md px-2 py-1 border border-white/10">
-                                <span className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+                              <div className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-1 rounded-[5px] bg-black/75 backdrop-blur-md px-2 py-0.5 border border-[var(--accent-brass)]/35">
+                                {busy ? (
+                                  <Loader2 className="w-2.5 h-2.5 text-[var(--accent-brass)] animate-spin shrink-0" />
+                                ) : (
+                                  <BookOpen className="w-2.5 h-2.5 text-[var(--accent-brass)] shrink-0" />
+                                )}
+                                <span className="atelier-mono text-[9.5px] text-[#F0EAE0] truncate">
                                   {busy ? '同步中…' : '全本直读'}
                                 </span>
-                                {busy ? (
-                                  <Loader2 className="w-3 h-3 text-[var(--accent-brass)] animate-spin shrink-0" />
-                                ) : (
-                                  <BookOpen className="w-3 h-3 text-[#F0EAE0]/80 group-hover:text-[var(--accent-brass)] shrink-0" />
-                                )}
                               </div>
                             </div>
                             <div className="mt-2.5 space-y-0.5 min-w-0">
@@ -3521,6 +3564,20 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
               onDeleteBook={handleDeleteBook}
             />
           </div>
+        </div>
+      )}
+
+      {/* Book open error toast */}
+      {bookOpenError && (
+        <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 flex items-center gap-3 rounded-[10px] border border-[var(--accent-vermilion)]/45 bg-[var(--bg-elevated)]/95 px-4 py-2.5 text-[12.5px] text-[var(--ink-primary)] shadow-2xl backdrop-blur-md">
+          <span>{bookOpenError}</span>
+          <button
+            type="button"
+            onClick={() => setBookOpenError(null)}
+            className="text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

@@ -484,16 +484,16 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
           size="md"
           className="!w-full !h-full"
         />
-        {/* Subtle bottom pill */}
-        <div className="pointer-events-none absolute inset-x-2 bottom-2 flex items-center justify-between gap-1 rounded-[5px] bg-black/72 backdrop-blur-md px-2 py-1 border border-white/10">
-          <span className="atelier-mono text-[9.5px] text-[var(--accent-brass)] truncate">
+        {/* Subtle top-right badge (never overlaps cover author text at bottom) */}
+        <div className="pointer-events-none absolute right-2 top-2 inline-flex items-center gap-1 rounded-[5px] bg-black/75 backdrop-blur-md px-2 py-0.5 border border-[var(--accent-brass)]/35">
+          {opts.busy ? (
+            <Loader2 className="w-2.5 h-2.5 text-[var(--accent-brass)] animate-spin shrink-0" />
+          ) : (
+            <BookOpen className="w-2.5 h-2.5 text-[var(--accent-brass)] shrink-0" />
+          )}
+          <span className="atelier-mono text-[9.5px] text-[#F0EAE0] truncate max-w-[96px]">
             {opts.busy ? '同步中…' : opts.badge}
           </span>
-          {opts.busy ? (
-            <Loader2 className="w-3 h-3 text-[var(--accent-brass)] animate-spin shrink-0" />
-          ) : (
-            <BookOpen className="w-3 h-3 text-[#F0EAE0]/80 group-hover:text-[var(--accent-brass)] shrink-0 transition-colors" />
-          )}
         </div>
       </div>
       <div className="mt-2.5 space-y-0.5 min-w-0">
@@ -881,7 +881,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
                   key={term}
                   type="button"
                   onClick={() => onQueryChange(term)}
-                  className="one-quantum-pulse px-3 py-1.5 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                  className="px-3 py-1.5 rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] text-[12.5px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                 >
                   {term}
                 </button>

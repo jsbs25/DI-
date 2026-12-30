@@ -2329,10 +2329,16 @@ export const AIHub: React.FC<AIHubProps> = ({
   useEffect(() => {
     const consumePending = () => {
       try {
+        const pendingMode = window.sessionStorage.getItem('one_ai_pending_mode') as HubEngineMode | null;
+        if (pendingMode) {
+          window.sessionStorage.removeItem('one_ai_pending_mode');
+          setEngineMode(pendingMode);
+          window.requestAnimationFrame(() => inputRef.current?.focus());
+        }
         const pending = window.sessionStorage.getItem('one_ai_pending_prompt');
         if (pending && pending.trim()) {
           window.sessionStorage.removeItem('one_ai_pending_prompt');
-          void handleSendRef.current(pending.trim());
+          void handleSendRef.current(pending.trim(), pendingMode ? { modeOverride: pendingMode } : undefined);
         }
       } catch {
         // ignore storage errors
@@ -2342,11 +2348,19 @@ export const AIHub: React.FC<AIHubProps> = ({
     const onDispatch = (e: Event) => {
       const detail = (e as CustomEvent<{ prompt?: string; mode?: HubEngineMode }>).detail;
       const text = detail?.prompt?.trim();
+      if (detail?.mode) {
+        try {
+          window.sessionStorage.removeItem('one_ai_pending_mode');
+        } catch {}
+        setEngineMode(detail.mode);
+      }
       if (text) {
         try {
           window.sessionStorage.removeItem('one_ai_pending_prompt');
         } catch {}
         void handleSendRef.current(text, detail?.mode ? { modeOverride: detail.mode } : undefined);
+      } else if (detail?.mode) {
+        window.requestAnimationFrame(() => inputRef.current?.focus());
       }
     };
     window.addEventListener('one-ai-dispatch', onDispatch);
@@ -3505,40 +3519,39 @@ export const AIHub: React.FC<AIHubProps> = ({
 
       {/* Main Focused AI Column (relative so transparent bottom composer floats over full-height thread) */}
       <div className="relative flex min-w-0 flex-1 flex-col bg-transparent">
-        {/* Single Ultra-Clean 54px Header (all modes & tools tucked invisibly behind intent & drawer) */}
-        <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/92 backdrop-blur-md px-4 sm:px-6 pt-[var(--one-safe-top)]">
-          <div className="flex min-w-0 items-center gap-2">
+        {/* Flagship Multi-Engine AI Command HUD Header */}
+        <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[var(--hairline)] bg-[var(--bg-paper)]/92 backdrop-blur-xl px-4 sm:px-6 pt-[var(--one-safe-top)]">
+          <div className="flex min-w-0 items-center gap-2.5">
             {onBack && (
               <button
                 type="button"
                 onClick={onBack}
                 aria-label={isZh ? '返回首页' : 'Back home'}
                 title={isZh ? '返回首页' : 'Back home'}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] text-[var(--ink-stone)] transition-colors hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] cursor-pointer"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[7px] border border-[var(--hairline)] text-[var(--ink-stone)] transition-colors hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4 stroke-[1.55]" />
               </button>
             )}
             <div className="flex items-center gap-2 min-w-0">
-              <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] truncate">
-                {isZh ? 'AI 中心' : 'AI Center'}
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] border border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]">
+                <Cpu className="h-3.5 w-3.5 stroke-[1.75]" />
               </span>
-              {(isStreaming || isListening || voiceChatOpen) && (
-                <span
-                  className="atelier-vermilion-dot is-active"
-                  title={
-                    nexusDispatch
-                      ? `${nexusDispatch.cognitiveSpeed === 'strategic_s2' ? 'S2' : 'S1'} · ${nexusDispatch.grade} · ${nexusDispatch.lane}`
-                      : undefined
-                  }
-                />
-              )}
+              <span className="atelier-serif-zh text-[15px] font-medium tracking-[0.04em] text-[var(--ink-primary)] truncate">
+                {isZh ? 'ONE 智核中心' : 'ONE AI Studio'}
+              </span>
+              <span className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-2 py-0.5 atelier-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--accent-brass)]">
+                <span className={`h-1.5 w-1.5 rounded-full ${isStreaming ? 'bg-[var(--accent-vermilion)] animate-pulse' : 'bg-[var(--accent-brass)]'}`} />
+                {engineMode === 'auto'
+                  ? 'NEURAL AUTO'
+                  : engineMode.toUpperCase()}
+              </span>
               {engineMode !== 'auto' && (
                 <button
                   type="button"
                   onClick={() => setEngineMode('auto')}
-                  title={isZh ? '点击恢复自动意图调度' : 'Click to return to Auto mode'}
-                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--hairline-strong)] px-2 text-[11px] text-[var(--ink-stone)] hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                  title={isZh ? '点击恢复自动意图调度' : 'Reset to Auto'}
+                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--accent-brass)]/40 bg-[var(--accent-brass-soft)] px-2 text-[11px] text-[var(--accent-brass)] hover:opacity-85 transition-opacity cursor-pointer whitespace-nowrap"
                 >
                   <span>
                     {engineMode === 'fast'
@@ -3548,25 +3561,94 @@ export const AIHub: React.FC<AIHubProps> = ({
                         : engineMode === 'research'
                           ? isZh ? '研究' : 'Research'
                           : engineMode === 'build'
-                            ? isZh ? '代码' : 'Code'
+                            ? isZh ? '画布' : 'Code'
                             : engineMode === 'draw'
-                              ? isZh ? '画图' : 'Draw'
+                              ? isZh ? '绘图' : 'Draw'
                               : engineMode === 'council'
                                 ? isZh ? '议会' : 'Council'
                                 : engineMode === 'futures'
                                   ? isZh ? '推演' : 'Futures'
                                   : ''}
                   </span>
-                  <X className="h-3 w-3 opacity-60" />
+                  <X className="h-3 w-3 opacity-70" />
                 </button>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <span className="inline-flex lg:hidden">
               <JarvisSwitchButton lang={lang} compact />
             </span>
+
+            {/* Direct-Access Flagship Superpower Pills (No Longer Buried in Drawer!) */}
+            <button
+              type="button"
+              onClick={openVoiceChat}
+              title={isZh ? '启动实时沉浸语音对话舱' : 'Hands-free Live Voice'}
+              className="hidden sm:inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-2.5 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)] transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <AudioLines className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
+              <span>{isZh ? '语音舱' : 'Voice'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRightFullscreen(false);
+                setRightPane('graph');
+                setRightOpen((v) => !(v && rightPane === 'graph'));
+              }}
+              title={isZh ? '打开认知记忆星图' : 'Cognitive Memory Graph'}
+              className={`hidden md:inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                rightOpen && rightPane === 'graph'
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)]'
+              }`}
+            >
+              <Brain className="h-3.5 w-3.5" />
+              <span>{isZh ? '记忆星图' : 'Memory'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setRightFullscreen(false);
+                setRightPane('refinery');
+                setRightOpen((v) => !(v && rightPane === 'refinery'));
+              }}
+              title={isZh ? '智核群落与开发工坊' : 'Token Foundry & Citizens'}
+              className={`hidden lg:inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                rightOpen && rightPane === 'refinery'
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--accent-brass)]'
+              }`}
+            >
+              <Users className="h-3.5 w-3.5" />
+              <span>{isZh ? '智核群落' : 'Society'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setWebSearchMode((prev) => (prev === 'auto' ? 'always' : prev === 'always' ? 'off' : 'auto'))
+              }
+              title={isZh ? '切换联网检索策略（自动 / 强制联网 / 离线）' : 'Toggle Web Search'}
+              className={`hidden sm:inline-flex h-8 items-center gap-1.5 rounded-[7px] border px-2.5 text-[11.5px] transition-colors cursor-pointer whitespace-nowrap ${
+                webSearchMode === 'always'
+                  ? 'border-[var(--accent-brass)] bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]'
+                  : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/60 hover:text-[var(--ink-primary)]'
+              }`}
+            >
+              <Globe className="h-3.5 w-3.5" />
+              <span>
+                {webSearchMode === 'always'
+                  ? isZh ? '强制联网' : 'Web On'
+                  : webSearchMode === 'off'
+                    ? isZh ? '离线' : 'Offline'
+                    : isZh ? '联网自动' : 'Web Auto'}
+              </span>
+            </button>
 
             {(browserTabs.length > 0 || artifacts.length > 0) && (
               <button
@@ -3576,9 +3658,9 @@ export const AIHub: React.FC<AIHubProps> = ({
                   setRightPane(artifacts.length > 0 ? 'artifact' : 'browser');
                   setRightOpen(true);
                 }}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--hairline-strong)] px-2.5 text-[12px] text-[var(--ink-primary)] hover:border-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--accent-brass)]/50 bg-[var(--accent-brass-soft)] px-2.5 text-[12px] text-[var(--accent-brass)] hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
-                <Code2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                <Code2 className="h-3.5 w-3.5 stroke-[1.6]" />
                 <span>{artifacts.length > 0 ? (isZh ? '画布' : 'Canvas') : (isZh ? '网页' : 'Web')}</span>
               </button>
             )}
@@ -3590,10 +3672,10 @@ export const AIHub: React.FC<AIHubProps> = ({
                   onClick={handleExportMarkdown}
                   title={isZh ? '导出对话为 Markdown (.md)' : 'Export conversation (.md)'}
                   aria-label={isZh ? '导出对话为 Markdown' : 'Export conversation as Markdown'}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <FileDown className="h-3.5 w-3.5 stroke-[1.5]" />
-                  <span className="hidden md:inline">{isZh ? '导出' : 'Export'}</span>
+                  <span className="hidden xl:inline">{isZh ? '导出' : 'Export'}</span>
                 </button>
 
                 <button
@@ -3601,7 +3683,7 @@ export const AIHub: React.FC<AIHubProps> = ({
                   onClick={handleNewSession}
                   title={isZh ? '新建对话' : 'New chat'}
                   aria-label={isZh ? '新建对话' : 'New chat'}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-2.5 text-[12px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--hairline-strong)] px-2.5 text-[12px] text-[var(--ink-primary)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <SquarePen className="h-3.5 w-3.5 stroke-[1.5]" />
                   <span className="hidden sm:inline">{isZh ? '新对话' : 'New'}</span>
@@ -3612,12 +3694,12 @@ export const AIHub: React.FC<AIHubProps> = ({
             <button
               type="button"
               onClick={() => setHistoryOpen(true)}
-              title={isZh ? '历史记录与隐藏能力' : 'History & Capabilities'}
+              title={isZh ? '历史对话与全部内核工具' : 'History & Tools'}
               aria-label={isZh ? '历史记录与隐藏能力' : 'History & Capabilities'}
-              className="inline-flex h-8 w-8 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-[6px] text-[12px] text-[var(--ink-stone)] hover:bg-[var(--bg-console)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex h-8 w-8 sm:w-auto sm:px-2.5 items-center justify-center gap-1.5 rounded-[7px] border border-[var(--hairline)] text-[12px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] transition-colors cursor-pointer whitespace-nowrap"
             >
               <PanelLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5 stroke-[1.5]" />
-              <span className="hidden sm:inline">{isZh ? '更多' : 'More'}</span>
+              <span className="hidden sm:inline">{isZh ? '历史' : 'History'}</span>
             </button>
           </div>
         </header>
@@ -3716,48 +3798,192 @@ export const AIHub: React.FC<AIHubProps> = ({
           );
         })()}
 
-        {/* Dignified Monograph Editorial Studio Welcome Stage */}
+        {/* World-Class Multi-Engine Futuristic AI Command Stage */}
         {isEmptyState ? (
-          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-5 sm:px-8 py-10 pb-[12vh]">
+          <div className="relative flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 sm:px-8 py-8 pb-[110px]">
+            {/* Ambient Neural Core Halo */}
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 flex justify-center overflow-hidden opacity-60">
+              <svg viewBox="0 0 600 300" className="h-[260px] w-[560px] text-[var(--accent-brass)]">
+                <defs>
+                  <radialGradient id="ai-studio-glow" cx="50%" cy="20%" r="60%">
+                    <stop offset="0%" stopColor="currentColor" stopOpacity="0.16" />
+                    <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+                <rect width="600" height="300" fill="url(#ai-studio-glow)" />
+                <circle cx="300" cy="40" r="170" fill="none" stroke="currentColor" strokeWidth="0.6" strokeDasharray="3 10" opacity="0.28" />
+                <circle cx="300" cy="40" r="230" fill="none" stroke="currentColor" strokeWidth="0.5" strokeDasharray="40 24" opacity="0.18" />
+              </svg>
+            </div>
+
             <div
               dir={lang === 'ar' ? 'rtl' : 'ltr'}
-              className="mx-auto flex w-full max-w-[740px] flex-col"
+              className="relative z-10 mx-auto flex w-full max-w-[860px] flex-col"
             >
-              <div className="atelier-mono text-[10.5px] uppercase tracking-[0.22em] text-[var(--accent-brass)]">
-                ONE INTELLIGENCE · STUDIO
+              {/* Hero Header */}
+              <div className="flex flex-col items-center text-center">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-brass)]/35 bg-[var(--bg-elevated)]/80 px-3.5 py-1 backdrop-blur-xl">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-brass)] animate-pulse" />
+                  <span className="atelier-mono text-[10px] uppercase tracking-[0.22em] text-[var(--accent-brass)]">
+                    ONE INTELLIGENCE · 7-ENGINE NEURAL CORE
+                  </span>
+                </div>
+                <h1 className="mt-3 atelier-serif-zh one-metallic-numerals text-[28px] sm:text-[38px] font-medium tracking-[0.04em] text-[var(--ink-primary)]">
+                  {isZh ? '多引擎智核 · 思考、研究与造物' : lang === 'ar' ? 'مركز الذكاء متعدد المحركات' : 'Multi-Engine Neural Studio'}
+                </h1>
+                <p className="mt-1.5 text-[13px] text-[var(--ink-stone)]">
+                  {isZh
+                    ? '选择专业引擎或直接输入指令——联网核验、实时代码画布、专家议会与未来推演一触即发'
+                    : 'Choose a specialized engine or command directly — live web verification, Canvas, Council & Futures'}
+                </p>
               </div>
-              <h1 className="mt-2.5 atelier-serif-zh text-[28px] sm:text-[34px] font-normal tracking-[0.04em] text-[var(--ink-primary)]">
-                {isZh ? '思想、研究与造物' : lang === 'ar' ? 'التفكير والبحث والبناء' : 'Think, Research & Build'}
-              </h1>
 
-              {/* Sculpted Architectural Composer */}
-              <div className="mt-6 w-full">
+              {/* 7-Engine Direct Mode Selector Matrix */}
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-1.5">
+                {(
+                  [
+                    { id: 'auto' as HubEngineMode, zh: '智能调度', en: 'Auto', icon: Zap },
+                    { id: 'think' as HubEngineMode, zh: '深度推理 S2', en: 'Deep Think', icon: Brain },
+                    { id: 'research' as HubEngineMode, zh: '全网研究', en: 'Research', icon: Globe },
+                    { id: 'build' as HubEngineMode, zh: '代码画布', en: 'Code Canvas', icon: Code2 },
+                    { id: 'draw' as HubEngineMode, zh: '视觉绘图', en: 'Studio Draw', icon: Palette },
+                    { id: 'council' as HubEngineMode, zh: '智核议会', en: 'Council', icon: Users },
+                    { id: 'futures' as HubEngineMode, zh: '未来推演', en: 'Futures', icon: GitBranch },
+                  ] as const
+                ).map((item) => {
+                  const Icon = item.icon;
+                  const active = engineMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setEngineMode(item.id);
+                        window.requestAnimationFrame(() => inputRef.current?.focus());
+                      }}
+                      className={`inline-flex items-center gap-1.5 rounded-[8px] border px-3 py-1.5 text-[12px] transition-all cursor-pointer ${
+                        active
+                          ? 'border-[var(--accent-brass)] bg-[var(--accent-brass)] text-[var(--i2-on-brand)] font-medium shadow-[0_0_24px_rgba(201,164,107,0.28)]'
+                          : 'border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/55 hover:text-[var(--accent-brass)]'
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{isZh ? item.zh : item.en}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sculpted Quantum Glass Composer */}
+              <div className="mt-4 w-full">
                 {composerElement}
               </div>
 
-              {/* 4 Minimalist Swiss Hairline Starter Lines */}
-              <div className="mt-7 w-full border-t border-[var(--hairline)]">
+              {/* 4 Sculpted Spatial Mission Cards (2x2 Quantum Bento Grid) */}
+              <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {WELCOME_STUDIO_STARTERS.map((starter) => {
                   const label = isZh ? starter.zhLabel : lang === 'ar' ? starter.arLabel : starter.enLabel;
                   const desc = isZh ? starter.zhDesc : lang === 'ar' ? starter.arDesc : starter.enDesc;
                   const starterPrompt = isZh ? starter.zhPrompt : lang === 'ar' ? starter.arPrompt : starter.enPrompt;
+                  const StarterIcon =
+                    starter.mode === 'research'
+                      ? Globe
+                      : starter.mode === 'build'
+                        ? Code2
+                        : starter.mode === 'council'
+                          ? Users
+                          : Brain;
                   return (
                     <button
                       key={starter.id}
                       type="button"
                       onClick={() => void handleSend(starterPrompt, { modeOverride: starter.mode })}
-                      className="one-quantum-card group flex w-full items-baseline gap-4 border-b border-[var(--hairline)] py-3.5 px-2 text-left transition-all hover:border-[var(--accent-brass)]/55 hover:bg-[var(--bg-elevated)]/65 cursor-pointer"
+                      className="one-quantum-card group relative flex flex-col justify-between rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/82 backdrop-blur-xl p-4 text-left transition-all duration-200 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer"
                     >
-                      <span className="atelier-mono w-6 shrink-0 text-[11px] tabular-nums text-[var(--ink-archive)] transition-colors group-hover:text-[var(--accent-brass)]">
-                        {starter.index}
-                      </span>
-                      <span className="w-24 sm:w-32 shrink-0 text-[13px] font-medium text-[var(--ink-primary)] transition-colors group-hover:text-[var(--accent-brass)]">
-                        {label}
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-[12.5px] text-[var(--ink-stone)] transition-colors group-hover:text-[var(--ink-primary)]">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="inline-flex items-center gap-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-[7px] border border-[var(--accent-brass)]/35 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)]">
+                            <StarterIcon className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="atelier-serif-zh text-[14.5px] font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                            {label}
+                          </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 atelier-mono text-[10px] uppercase tracking-[0.12em] text-[var(--accent-brass)]/80">
+                          <span>{starter.mode}</span>
+                          <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                        </span>
+                      </div>
+                      <p className="mt-2.5 text-[12px] leading-relaxed text-[var(--ink-stone)] group-hover:text-[var(--ink-primary)]/90 line-clamp-2 transition-colors">
                         {desc}
-                      </span>
-                      <ArrowUpRight className="h-3.5 w-3.5 shrink-0 self-center text-[var(--ink-archive)] transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--accent-brass)]" />
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Direct-Launch Interactive Superpower Workspaces Strip */}
+              <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  {
+                    id: 'ws_voice',
+                    icon: AudioLines,
+                    label: isZh ? '沉浸语音对话舱' : 'Live Voice Cabin',
+                    sub: isZh ? '免手打双工语音' : 'Hands-free duplex',
+                    onClick: () => openVoiceChat(),
+                  },
+                  {
+                    id: 'ws_graph',
+                    icon: Brain,
+                    label: isZh ? '认知记忆星图' : 'Memory Graph',
+                    sub: isZh ? '长期跨会话记忆' : 'Neural memory web',
+                    onClick: () => {
+                      setRightFullscreen(false);
+                      setRightPane('graph');
+                      setRightOpen(true);
+                    },
+                  },
+                  {
+                    id: 'ws_foundry',
+                    icon: Users,
+                    label: isZh ? '智核群落工坊' : 'AI Citizen Foundry',
+                    sub: isZh ? '点名专属专家公民' : 'Summon specialists',
+                    onClick: () => {
+                      setRightFullscreen(false);
+                      setRightPane('refinery');
+                      setRightOpen(true);
+                    },
+                  },
+                  {
+                    id: 'ws_core',
+                    icon: Layers,
+                    label: isZh ? '多模态镜头伴读' : 'Multimodal Core',
+                    sub: isZh ? '视觉理解与伴学' : 'Vision & live guide',
+                    onClick: () => {
+                      setRightFullscreen(false);
+                      setCoreInitialTab('chat');
+                      setRightPane('core');
+                      setRightOpen(true);
+                    },
+                  },
+                ].map((ws) => {
+                  const Icon = ws.icon;
+                  return (
+                    <button
+                      key={ws.id}
+                      type="button"
+                      onClick={ws.onClick}
+                      className="group flex items-center gap-2.5 rounded-[10px] border border-[var(--hairline)] bg-[var(--bg-console)]/75 px-3 py-2.5 text-left hover:border-[var(--accent-brass)]/50 hover:bg-[var(--bg-elevated)] transition-all cursor-pointer"
+                    >
+                      <Icon className="h-4 w-4 shrink-0 text-[var(--accent-brass)]" />
+                      <div className="min-w-0">
+                        <div className="text-[12px] font-medium text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] truncate transition-colors">
+                          {ws.label}
+                        </div>
+                        <div className="text-[10.5px] text-[var(--ink-archive)] truncate">
+                          {ws.sub}
+                        </div>
+                      </div>
                     </button>
                   );
                 })}

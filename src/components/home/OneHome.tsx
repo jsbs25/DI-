@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
+  AudioLines,
   BookOpen,
+  Brain,
   CalendarCheck2,
   Check,
   Cloud,
@@ -10,6 +12,7 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  Code2,
   Copy,
   Cpu,
   Globe2,
@@ -19,13 +22,16 @@ import {
   MapPin,
   MessageCircle,
   Monitor,
+  Palette,
   RefreshCw,
   Search,
   Square,
   Sun,
+  Users,
   Volume2,
   Wind,
   X,
+  Zap,
 } from 'lucide-react';
 import type {
   Conversation,
@@ -46,12 +52,9 @@ const HOME_PROVERBS: { ar: string; zh: string; en: string }[] = [
   { ar: 'مَنْ جَدَّ وَجَدَ، وَمَنْ زَرَعَ حَصَدَ', zh: '谁努力，谁就有收获；谁播种，谁就有收成。', en: 'Whoever strives will find, and whoever sows will reap.' },
   { ar: 'الْعِلْمُ نُورٌ، وَالْجَهْلُ ظُلْمَةٌ', zh: '知识是光，无知是黑暗。', en: 'Knowledge is light, and ignorance is darkness.' },
   { ar: 'الصَّبْرُ مِفْتَاحُ الْفَرَجِ', zh: '忍耐是打开困境的钥匙。', en: 'Patience is the key to relief.' },
-  { ar: 'لَا تُؤَجِّلْ عَمَلَ الْيَوْمِ إِلَى الْغَدِ', zh: '今天的事，不要拖到明天。', en: 'Do not postpone today\u2019s work until tomorrow.' },
-  { ar: 'الْوَقْتُ كَالسَّيْفِ، إِنْ لَمْ تَقْطَعْهُ قَطَعَكَ', zh: '时间像一把剑，你不驾驭它，它就会伤到你。', en: 'Time is like a sword: if you do not cut with it, it will cut you.' },
-  { ar: 'خَيْرُ الْكَلَامِ مَا قَلَّ وَدَلَّ', zh: '最好的话，简短而有分量。', en: 'The best speech is brief and meaningful.' },
   { ar: 'الْكِتَابُ خَيْرُ جَلِيسٍ', zh: '书是最好的伙伴。', en: 'A book is the best companion.' },
-  { ar: 'الْعَقْلُ السَّلِيمُ فِي الْجِسْمِ السَّلِيمِ', zh: '健全的头脑，寓于健康的身体。', en: 'A sound mind in a sound body.' },
-  { ar: 'قَلِيلٌ دَائِمٌ خَيْرٌ مِنْ كَثِيرٍ مُنْقَطِعٍ', zh: '一点一点坚持下去，胜过一下子很多、很快断掉。', en: 'A little that continues is better than a lot that stops.' },
+  { ar: 'خَيْرُ الْكَلَامِ مَا قَلَّ وَدَلَّ', zh: '最好的话，简短而有分量。', en: 'The best speech is brief and meaningful.' },
+  { ar: 'قَلِيلٌ دَائِمٌ خَيْرٌ مِنْ كَثِيرٍ مُنْقَطِعٍ', zh: '细水长流的坚持，胜过转瞬即逝的狂热。', en: 'A little that continues is better than a lot that stops.' },
 ];
 
 interface GeoSnapshot {
@@ -118,10 +121,9 @@ function formatClockParts(
     const [hh = '00', mm = '00', ss = '00'] = timeStr.split(':');
     const locale = lang === 'ar' ? 'ar-SA' : lang === 'en' ? 'en-US' : 'zh-CN';
     const dateLine = new Intl.DateTimeFormat(locale, {
-      year: 'numeric',
-      month: 'long',
+      month: 'short',
       day: 'numeric',
-      weekday: 'long',
+      weekday: 'short',
       timeZone: timeZone || undefined,
     }).format(date);
     return { hhmm: `${hh}:${mm}`, seconds: ss, dateLine };
@@ -146,16 +148,8 @@ function pickWeatherIcon(conditionZh: string, conditionEn: string): React.Compon
   return Sun;
 }
 
-type IndexApp = {
-  id: string;
-  label: string;
-  subtitle: string;
-  icon: React.ComponentType<{ className?: string }>;
-  badge?: number;
-  onClick: () => void;
-};
-
-const LiveHomeClock: React.FC<{ lang: Language; timezone: string }> = React.memo(({ lang, timezone }) => {
+/** Isolated 1Hz precision telemetry clock (never re-renders parent OneHome) */
+const LiveTelemetryClock: React.FC<{ lang: Language; timezone: string }> = React.memo(({ lang, timezone }) => {
   const [now, setNow] = useState<Date>(() => new Date());
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -163,25 +157,20 @@ const LiveHomeClock: React.FC<{ lang: Language; timezone: string }> = React.memo
   }, []);
   const clock = useMemo(() => formatClockParts(now, lang, timezone), [now, lang, timezone]);
   return (
-    <>
-      <div className="flex items-baseline justify-center gap-2 sm:gap-2.5">
-        <time
-          dateTime={now.toISOString()}
-          className="atelier-serif atelier-clock-numerals one-metallic-numerals text-[clamp(3.8rem,12vw,6.1rem)] [@media(max-height:790px)]:text-[clamp(3.2rem,8.8vw,4.7rem)] font-normal leading-[0.92] tracking-[0.03em] text-[var(--ink-primary)]"
-        >
-          {clock.hhmm}
-        </time>
-        <span className="atelier-mono text-[clamp(0.95rem,2vw,1.25rem)] font-normal text-[var(--accent-brass)] tabular-nums">
-          :{clock.seconds}
-        </span>
-      </div>
-
-      <p className="mt-2.5 [@media(max-height:790px)]:mt-1.5 atelier-serif-zh text-[14px] sm:text-[15px] tracking-[0.08em] text-[var(--ink-stone)]">
+    <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 backdrop-blur-xl">
+      <span className="atelier-mono text-[11px] text-[var(--ink-stone)] hidden sm:inline">
         {clock.dateLine}
-      </p>
-    </>
+      </span>
+      <span className="hidden sm:inline text-[var(--hairline-strong)]">·</span>
+      <time dateTime={now.toISOString()} className="atelier-mono text-[13px] font-medium tracking-[0.06em] text-[var(--ink-primary)] tabular-nums">
+        {clock.hhmm}
+        <span className="text-[var(--accent-brass)]">:{clock.seconds}</span>
+      </time>
+    </div>
   );
 });
+
+const WAVE_HEIGHTS = [28, 52, 74, 42, 88, 64, 96, 48, 82, 58, 90, 44, 68, 36];
 
 export const OneHome: React.FC<Props> = ({
   lang,
@@ -209,18 +198,6 @@ export const OneHome: React.FC<Props> = ({
     status: string;
   } | null>(null);
   const computerAbortRef = useRef<AbortController | null>(null);
-  const [isMobileWidth, setIsMobileWidth] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 640 : false,
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 639px)');
-    const sync = () => setIsMobileWidth(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
 
   const audioSpeechRef = useRef<SpeechSynthesisUtterance | null>(null);
   const commandBoxRef = useRef<HTMLDivElement | null>(null);
@@ -321,41 +298,45 @@ export const OneHome: React.FC<Props> = ({
       setSearching(false);
       return;
     }
-    let cancelled = false;
-    setSearching(true);
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
+      setSearching(true);
       try {
         const res = await fetch(apiUrl(`/api/unified/search?q=${encodeURIComponent(q)}&limit=6`), {
           credentials: 'include',
+          signal: controller.signal,
         });
-        const data = res.ok ? await res.json().catch(() => null) : null;
-        if (cancelled) return;
-        const raw = Array.isArray(data?.results) ? data.results : Array.isArray(data?.hits) ? data.hits : [];
-        setSearchResults(
-          raw.filter((item: UnifiedSearchResultItem) => !RETIRED_TABS.has(item.module || '')),
-        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const items: UnifiedSearchResultItem[] = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.results)
+            ? data.results
+            : [];
+        setSearchResults(items.filter((item) => !RETIRED_TABS.has(item.module)).slice(0, 6));
       } catch {
-        if (!cancelled) setSearchResults([]);
+        if (!controller.signal.aborted) setSearchResults([]);
       } finally {
-        if (!cancelled) setSearching(false);
+        if (!controller.signal.aborted) setSearching(false);
       }
-    }, 180);
+    }, 200);
     return () => {
-      cancelled = true;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [commandInput]);
 
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length);
-    }, 5 * 60 * 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const activeProverb = HOME_PROVERBS[proverbIdx % HOME_PROVERBS.length];
+  const WeatherIcon = pickWeatherIcon(geo.conditionZh, geo.conditionEn);
 
-  const handleSpeakProverb = useCallback(() => {
+  const shortCityLabel = useMemo(() => {
+    const raw = (geo.locationName || '').trim();
+    if (!raw) return isEn ? 'Beijing' : '北京';
+    if (raw.includes('·')) return raw.split('·')[0].trim();
+    return raw;
+  }, [geo.locationName, isEn]);
+
+  const handleSpeakProverb = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -365,87 +346,56 @@ export const OneHome: React.FC<Props> = ({
       audioSpeechRef.current = utter;
       window.speechSynthesis.speak(utter);
     } catch {}
-  }, [activeProverb.ar]);
+  };
 
-  const handleCopyProverb = useCallback(() => {
-    const text = `${activeProverb.ar}\n${isEn ? activeProverb.en : activeProverb.zh}`;
-    if (navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(text).then(() => {
-        setCopiedProverb(true);
-        window.setTimeout(() => setCopiedProverb(false), 1800);
-      });
-    }
-  }, [activeProverb, isEn]);
+  const handleCopyProverb = async () => {
+    try {
+      await navigator.clipboard.writeText(`${activeProverb.ar} — ${isEn ? activeProverb.en : activeProverb.zh}`);
+      setCopiedProverb(true);
+      window.setTimeout(() => setCopiedProverb(false), 1600);
+    } catch {}
+  };
 
-  const shortCityLabel = useMemo(() => {
-    const raw = (geo.locationName || '').trim();
-    if (!raw) return isEn ? 'Beijing' : '北京';
-    if (raw.includes('东城') || raw.includes('西城') || raw.includes('朝阳') || raw.includes('海淀')) {
-      return isEn ? 'Beijing' : '北京';
-    }
-    return raw.split('·')[0].trim().slice(0, 14);
-  }, [geo.locationName, isEn]);
-
-  const WeatherIcon = useMemo(
-    () => pickWeatherIcon(geo.conditionZh, geo.conditionEn),
-    [geo.conditionZh, geo.conditionEn],
+  const launchAiWithMode = useCallback(
+    (mode: string, prompt?: string) => {
+      try {
+        window.sessionStorage.setItem('one_ai_pending_mode', mode);
+        if (prompt) window.sessionStorage.setItem('one_ai_pending_prompt', prompt);
+      } catch {}
+      window.dispatchEvent(new CustomEvent('one-ai-dispatch', { detail: { mode, prompt } }));
+      onSelectTab('aihub');
+    },
+    [onSelectTab],
   );
 
   const dispatchPromptToAi = useCallback(
-    (promptText: string) => {
-      const trimmed = promptText.trim();
+    (rawPrompt: string) => {
+      const trimmed = rawPrompt.trim();
       if (!trimmed) {
         onSelectTab('aihub');
         return;
       }
 
-      // Site-wide natural-language intent dispatch: speak or type what you want, hidden tools execute directly
-      if (trimmed.length <= 32) {
-        if (/^(帮我|我要|打开|进入|去)?(实时翻译|同声传译|双语翻译|中阿互译|阿中互译|中英互译|英中互译)/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('interpreter');
-          if (/中阿/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'zh', targetLang: 'ar' } })), 180);
-          } else if (/阿中/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'ar', targetLang: 'zh' } })), 180);
-          } else if (/中英/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'zh', targetLang: 'en' } })), 180);
-          } else if (/英中/.test(trimmed)) {
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('one-interpreter-command', { detail: { sourceLang: 'en', targetLang: 'zh' } })), 180);
-          }
-          return;
-        }
-        if (/^(帮我|我要|打开|进入|去)?(复习单词|记忆卡片|背单词|权威词典|查词典|模拟考试|词根变位|语言基础|学英语|多语课程|语言中心|学阿语)/.test(trimmed)) {
-          setCommandInput('');
-          setCommandFocused(false);
-          onSelectTab('arabic-learning');
-          const tab =
-            /复习|记忆卡|背单词/.test(trimmed)
-              ? 'flashcards'
-              : /词典/.test(trimmed)
-                ? 'dictionary'
-                : /考试/.test(trimmed)
-                  ? 'exam'
-                  : /词根/.test(trimmed)
-                    ? 'roots_plan'
-                    : /基础/.test(trimmed)
-                      ? 'basics'
-                      : /英语/.test(trimmed)
-                        ? 'english_engine'
-                        : /多语|课程/.test(trimmed)
-                          ? 'duolingo_platform'
-                          : 'arabic_live';
-          window.setTimeout(() => window.dispatchEvent(new CustomEvent('one:language-intent', { detail: { tab } })), 200);
-          return;
-        }
-        if (/^(帮我|我要|打开|进入|去)?(图书馆|数字图书馆|书架|看书)$/.test(trimmed)) {
+      if (trimmed.length <= 16) {
+        if (/^(帮我|我要|打开|进入|去)?(数字)?图书馆|书架|看书$/.test(trimmed)) {
           setCommandInput('');
           setCommandFocused(false);
           onSelectTab('library');
           return;
         }
-        if (/^(帮我|我要|打开|进入|去)?(控机台|控制台|连接我的mac|连接mac)$/i.test(trimmed)) {
+        if (/^(帮我|我要|打开|进入|去)?(实时)?(翻译|同声传译|同传)$/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('interpreter');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(语言中心|阿语|阿拉伯语|学阿语)$/.test(trimmed)) {
+          setCommandInput('');
+          setCommandFocused(false);
+          onSelectTab('arabic-learning');
+          return;
+        }
+        if (/^(帮我|我要|打开|进入|去)?(控机台|控机|电脑控制|连接电脑)$/.test(trimmed)) {
           setCommandInput('');
           setCommandFocused(false);
           onSelectTab('console');
@@ -465,7 +415,6 @@ export const OneHome: React.FC<Props> = ({
         }
       }
 
-      // Operator-Class One-Sentence Direct Computer Control right from the Homepage Bar!
       if (isComputerControlCommand(trimmed)) {
         computerAbortRef.current?.abort();
         const ac = new AbortController();
@@ -509,7 +458,6 @@ export const OneHome: React.FC<Props> = ({
     [currentUser, isEn, onOpenBook, onSelectTab],
   );
 
-  // Wire Home swimming Sumi-e ink fish morphed dock callbacks
   useEffect(() => {
     return atelierInkBus.registerCallbacks({
       onHomeQuickAsk: (text) => dispatchPromptToAi(text),
@@ -543,413 +491,566 @@ export const OneHome: React.FC<Props> = ({
 
   const canUseBrowser = currentUser?.memberNumber === '00001' || currentUser?.memberNumber === '00002';
 
-  const indexApps: IndexApp[] = useMemo(() => {
-    const items: IndexApp[] = [
-      {
-        id: 'aihub',
-        label: isAr ? 'الذكاء' : isEn ? 'AI Center' : 'AI 中心',
-        subtitle: isEn ? 'Reasoning, code & drawing' : '对话、代码与绘图',
-        icon: Cpu,
-        onClick: () => onSelectTab('aihub'),
-      },
-      {
-        id: 'interpreter',
-        label: isAr ? 'الترجمة الفورية' : isEn ? 'Live Translate' : '实时翻译',
-        subtitle: isEn ? 'Real-time bilingual speech' : '双语同声传译',
-        icon: Languages,
-        onClick: () => onSelectTab('interpreter'),
-      },
-      {
-        id: 'language',
-        label: isAr ? 'مركز اللغات' : isEn ? 'Language Center' : '语言中心',
-        subtitle: isEn ? 'Arabic study & review' : '阿语学习与词库复习',
-        icon: GraduationCap,
-        badge: dueVocabCount > 0 ? dueVocabCount : undefined,
-        onClick: () => onSelectTab('arabic-learning'),
-      },
-      {
-        id: 'library',
-        label: isAr ? 'المكتبة' : isEn ? 'Library' : '数字图书馆',
-        subtitle: isEn ? 'Bookshelf & reader' : '书架与阅读器',
-        icon: BookOpen,
-        onClick: () => onSelectTab('library'),
-      },
-      {
-        id: 'console',
-        label: isAr ? 'لوحة التحكم' : isEn ? 'Mac Console' : '控机台',
-        subtitle: isEn ? 'Connect Mac · 1-line control' : '连接我的 Mac · 一句话控机',
-        icon: Monitor,
-        onClick: () => onSelectTab('console'),
-      },
-    ];
-
-    if (currentUser) {
-      items.push({
-        id: 'chat',
-        label: isAr ? 'التواصل' : isEn ? 'Messages' : '通讯中心',
-        subtitle: isEn ? 'Messages & calls' : '消息与音视频通话',
-        icon: MessageCircle,
-        badge: unreadCommCount > 0 ? unreadCommCount : undefined,
-        onClick: () => onSelectTab('chat'),
-      });
-    }
-
-    items.push({
-      id: 'schedule',
-      label: isAr ? 'الجدول' : isEn ? 'Schedule' : '个人日程',
-      subtitle: isEn ? 'Tasks & calendar' : '待办与日程',
-      icon: CalendarCheck2,
-      onClick: () => window.dispatchEvent(new Event('one:open-personal-os')),
-    });
-
-    if (canUseBrowser) {
-      items.push({
-        id: 'browser',
-        label: isAr ? 'المتصفح' : isEn ? 'Browser' : '浏览器',
-        subtitle: isEn ? 'Focused web reading' : '纯净站内浏览',
-        icon: Globe2,
-        onClick: () => onSelectTab('one-web'),
-      });
-    }
-
-    return items;
-  }, [canUseBrowser, currentUser, dueVocabCount, isAr, isEn, onSelectTab, unreadCommCount]);
-
-  const gridColsClass =
-    indexApps.length === 7
-      ? 'grid grid-cols-2 sm:grid-cols-12 gap-px bg-[var(--hairline)] border border-[var(--hairline)] rounded-[12px] overflow-hidden'
-      : 'grid grid-cols-2 sm:grid-cols-6 gap-px bg-[var(--hairline)] border border-[var(--hairline)] rounded-[12px] overflow-hidden';
-
-  const getCellSpanClass = (idx: number, total: number): string => {
-    const mobileSpan = total % 2 === 1 && idx === 0 ? 'col-span-2' : 'col-span-1';
-    if (total === 5) return `${mobileSpan} ${idx < 2 ? 'sm:col-span-3' : 'sm:col-span-2'}`;
-    if (total === 6) return `${mobileSpan} sm:col-span-2`;
-    if (total === 7) return `${mobileSpan} ${idx < 3 ? 'sm:col-span-4' : 'sm:col-span-3'}`;
-    return `${mobileSpan} sm:col-span-2`;
-  };
-
-  const promptPlaceholder = isAr
-    ? isMobileWidth
-      ? 'اسأل ONE أو ابحث…'
-      : 'اسأل ONE أو ابحث في الكتب والمفردات…'
-    : isEn
-      ? isMobileWidth
-        ? 'Ask ONE or search…'
-        : 'Ask ONE, or search books, vocabulary & tasks…'
-      : isMobileWidth
-        ? '向 ONE 提问或搜索…'
-        : '向 ONE 提问，或检索书库、词卡与日程…';
-
   return (
     <div
       dir={isAr ? 'rtl' : 'ltr'}
-      className="relative flex min-h-[100dvh] w-full flex-col justify-between bg-transparent text-[var(--ink-primary)] pt-[calc(var(--one-topbar-h,54px)+var(--one-safe-top,0px))] pb-[104px] sm:pb-[110px] [@media(max-height:790px)]:pb-[92px]"
+      className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden bg-transparent text-[var(--ink-primary)] pt-[calc(var(--one-topbar-h,54px)+var(--one-safe-top,0px))] pb-[108px]"
     >
-      {/* Main Centered Editorial Workspace */}
-      <div className="mx-auto flex w-full max-w-[740px] flex-1 flex-col items-center justify-center px-4 sm:px-8 pt-4 sm:pt-6 pb-3 [@media(max-height:790px)]:pt-2 [@media(max-height:790px)]:pb-2">
-        {/* 1. Optical Clock, Date & Live Weather Masthead */}
-        <section
-          aria-label={isEn ? 'Current Time and Weather' : '当前时间与天气'}
-          className="flex flex-col items-center text-center select-none"
+      {/* Ambient Precision Gyroscope / Holographic Orbital Halo */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 flex items-start justify-center overflow-hidden pt-10 opacity-75"
+      >
+        <svg
+          viewBox="0 0 800 800"
+          className="h-[680px] w-[680px] sm:h-[820px] sm:w-[820px] -mt-44 text-[var(--accent-brass)]"
         >
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 py-1 backdrop-blur-md">
-            <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-brass)] shadow-[0_0_8px_rgba(201,164,107,0.8)]" />
-            <span className="atelier-mono text-[10px] uppercase tracking-[0.18em] text-[var(--ink-stone)]">
-              ONE · SOVEREIGN NEURAL OS
+          <defs>
+            <radialGradient id="one-home-halo" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stopColor="currentColor" stopOpacity="0.13" />
+              <stop offset="55%" stopColor="currentColor" stopOpacity="0.03" />
+              <stop offset="100%" stopColor="currentColor" stopOpacity="0" />
+            </radialGradient>
+          </defs>
+          <circle cx="400" cy="400" r="360" fill="url(#one-home-halo)" />
+          <g className="origin-center animate-[spin_90s_linear_infinite]" opacity="0.22">
+            <circle cx="400" cy="400" r="290" fill="none" stroke="currentColor" strokeWidth="0.7" strokeDasharray="3 10" />
+            <circle cx="400" cy="400" r="230" fill="none" stroke="currentColor" strokeWidth="0.6" strokeDasharray="80 28" />
+          </g>
+          <g className="origin-center animate-[spin_140s_linear_infinite_reverse]" opacity="0.16">
+            <circle cx="400" cy="400" r="340" fill="none" stroke="currentColor" strokeWidth="0.6" strokeDasharray="1 18" />
+            <line x1="400" y1="52" x2="400" y2="74" stroke="currentColor" strokeWidth="1" />
+            <line x1="400" y1="726" x2="400" y2="748" stroke="currentColor" strokeWidth="1" />
+            <line x1="52" y1="400" x2="74" y2="400" stroke="currentColor" strokeWidth="1" />
+            <line x1="726" y1="400" x2="748" y2="400" stroke="currentColor" strokeWidth="1" />
+          </g>
+        </svg>
+      </div>
+
+      {/* Main Spatial Command Deck Container */}
+      <div className="relative z-10 mx-auto flex w-full max-w-[1120px] flex-1 flex-col justify-center px-4 sm:px-8 pt-2 sm:pt-3 pb-4">
+        {/* 1. Top Precision Telemetry Bar */}
+        <header className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex items-center gap-2.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 backdrop-blur-xl">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-brass)] opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--accent-brass)]" />
+            </span>
+            <span className="atelier-mono text-[10.5px] uppercase tracking-[0.2em] text-[var(--ink-primary)]">
+              ONE · NEURAL OS
+            </span>
+            <span className="hidden sm:inline text-[var(--hairline-strong)]">|</span>
+            <span className="hidden sm:inline atelier-mono text-[10px] tracking-[0.12em] text-[var(--accent-brass)]">
+              4 ENGINES ONLINE
             </span>
           </div>
-          <LiveHomeClock lang={lang} timezone={geo.timezone} />
 
-          <div className="mt-1.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[12px] text-[var(--ink-stone)]">
-            <span className="inline-flex items-center gap-1.5 text-[var(--ink-primary)]">
-              <WeatherIcon className="h-3.5 w-3.5 stroke-[1.5] shrink-0 text-[var(--ink-stone)]" />
-              <span className="atelier-mono tabular-nums tracking-[0.02em]">{Math.round(geo.temperatureC)}°C</span>
-              <span>{isEn ? geo.conditionEn : geo.conditionZh}</span>
-            </span>
-
-            <span aria-hidden="true" className="text-[var(--hairline-strong)]">·</span>
-
-            <span className="tabular-nums text-[12px] text-[var(--ink-stone)]/85">
-              {isEn ? `Humidity ${Math.round(geo.humidityPct)}%` : `湿度 ${Math.round(geo.humidityPct)}%`}
-            </span>
-
-            <span aria-hidden="true" className="text-[var(--hairline-strong)]">·</span>
-
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={handleRequestGps}
               disabled={geo.gpsPending}
-              title={isEn ? 'Update weather using current GPS location' : '点击校准当前城市与实时天气'}
-              className="inline-flex items-center gap-1 rounded-[5px] px-1.5 py-0.5 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer disabled:opacity-55"
+              title={isEn ? 'Update live GPS weather' : '点击校准当前城市与实时天气'}
+              className="inline-flex items-center gap-2 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3.5 py-1.5 text-[12px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--ink-primary)] backdrop-blur-xl transition-colors cursor-pointer disabled:opacity-55"
             >
-              {geo.gpsPending ? (
-                <Loader2 className="h-3 w-3 animate-spin" />
-              ) : (
-                <MapPin className="h-3 w-3 stroke-[1.5]" />
-              )}
+              <WeatherIcon className="h-3.5 w-3.5 text-[var(--accent-brass)] shrink-0" />
+              <span className="atelier-mono tabular-nums text-[var(--ink-primary)]">{Math.round(geo.temperatureC)}°C</span>
+              <span className="hidden sm:inline">{isEn ? geo.conditionEn : geo.conditionZh}</span>
+              <span className="text-[var(--hairline-strong)]">·</span>
+              {geo.gpsPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <MapPin className="h-3 w-3 text-[var(--ink-archive)]" />}
               <span>{shortCityLabel}</span>
             </button>
+            <LiveTelemetryClock lang={lang} timezone={geo.timezone} />
+          </div>
+        </header>
+
+        {/* 2. Centerpiece Hero + Quantum Neural Omni-Command Console */}
+        <section className="mt-5 sm:mt-6 flex flex-col items-center text-center">
+          <div className="atelier-mono text-[10.5px] uppercase tracking-[0.26em] text-[var(--accent-brass)]">
+            {isEn ? 'SOVEREIGN INTELLIGENCE · LANGUAGE · KNOWLEDGE · CONTROL' : '智核推演 · 零延迟同传 · 全本典籍 · 一念控机'}
+          </div>
+          <h1 className="mt-2.5 atelier-serif-zh one-metallic-numerals text-[clamp(2rem,4.6vw,3.4rem)] font-medium leading-[1.12] tracking-[0.04em] text-[var(--ink-primary)]">
+            {isEn ? 'One Command. Infinite Depth.' : isAr ? 'أمر واحد. ذكاء لا محدود.' : '万象智核，一念即达'}
+          </h1>
+
+          {/* Quantum Omni-Command Bar */}
+          <div ref={commandBoxRef} className="relative mt-4 sm:mt-5 w-full max-w-[740px]">
+            <form
+              onSubmit={handleCommandSubmit}
+              className="one-quantum-beam one-quantum-console flex items-center gap-2.5 rounded-[14px] border border-[var(--accent-brass)]/40 bg-[var(--bg-elevated)]/92 backdrop-blur-2xl pl-4 pr-2 py-2.5 shadow-[0_24px_70px_rgba(0,0,0,0.45)] focus-within:border-[var(--accent-brass)] transition-all"
+            >
+              <Search className="h-4 w-4 shrink-0 text-[var(--accent-brass)]" aria-hidden="true" />
+              <input
+                ref={commandInputRef}
+                type="text"
+                value={commandInput}
+                onFocus={() => setCommandFocused(true)}
+                onChange={(e) => setCommandInput(e.target.value)}
+                placeholder={
+                  isEn
+                    ? 'Ask AI anything, search any book, translate, or control your Mac…'
+                    : isAr
+                      ? 'اسأل الذكاء الاصطناعي، ابحث في الكتب، أو تحكّم بجهازك…'
+                      : '向 AI 发问、直搜现代小说或古兰经、启动同传，或一句话操控电脑…'
+                }
+                className="min-w-0 flex-1 bg-transparent py-1 text-[14.5px] sm:text-[15.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="inline-flex h-10 items-center gap-1.5 rounded-[9px] bg-[var(--accent-brass)] px-5 text-[13px] font-medium tracking-[0.04em] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>{isEn ? 'Launch' : '执行'}</span>
+                <ArrowRight className="h-3.5 w-3.5 stroke-[2]" />
+              </button>
+            </form>
+
+            {/* Instant Capability Trigger Pills */}
+            <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+              {[
+                {
+                  id: 'p_think',
+                  label: isEn ? 'Deep Think' : '深度推理 S2',
+                  icon: Brain,
+                  onClick: () => launchAiWithMode('think'),
+                },
+                {
+                  id: 'p_council',
+                  label: isEn ? 'Expert Council' : '多专家议会',
+                  icon: Users,
+                  onClick: () => launchAiWithMode('council'),
+                },
+                {
+                  id: 'p_build',
+                  label: isEn ? 'Live Code Canvas' : '实时代码画布',
+                  icon: Code2,
+                  onClick: () => launchAiWithMode('build'),
+                },
+                {
+                  id: 'p_draw',
+                  label: isEn ? 'AI Studio Draw' : '视觉绘图',
+                  icon: Palette,
+                  onClick: () => launchAiWithMode('draw'),
+                },
+                {
+                  id: 'p_interpret',
+                  label: isEn ? 'Live Interpreter' : '立即同声传译',
+                  icon: AudioLines,
+                  onClick: () => onSelectTab('interpreter'),
+                },
+              ].map((pill) => {
+                const Icon = pill.icon;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={pill.onClick}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/80 px-3 py-1.5 text-[11.5px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/65 hover:text-[var(--accent-brass)] backdrop-blur-md transition-all cursor-pointer"
+                  >
+                    <Icon className="h-3 w-3 text-[var(--accent-brass)]" />
+                    <span>{pill.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {computerRun && (
+              <div className="mt-3 flex items-center justify-between gap-2.5 rounded-[10px] border border-[var(--accent-brass)]/35 bg-[var(--bg-elevated)] px-4 py-2.5 text-[12.5px]">
+                <div className="flex min-w-0 items-center gap-2">
+                  {computerRun.running ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-brass)]" />
+                  ) : (
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        computerRun.ok ? 'bg-[var(--accent-brass)]' : 'bg-[var(--accent-vermilion)]'
+                      }`}
+                    />
+                  )}
+                  <span className="truncate text-[var(--ink-primary)]">{computerRun.status}</span>
+                </div>
+                {computerRun.running ? (
+                  <button
+                    type="button"
+                    onClick={() => computerAbortRef.current?.abort()}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[6px] border border-[var(--hairline-strong)] px-2.5 py-1 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    <Square className="h-2.5 w-2.5 fill-current" />
+                    <span>{isEn ? 'Stop' : '停止'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setComputerRun(null)}
+                    aria-label="关闭"
+                    className="shrink-0 rounded-[5px] p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
+
+            {commandFocused && commandInput.trim() && (
+              <div className="atelier-popover absolute inset-x-0 top-[64px] z-40 rounded-[12px] p-2 space-y-1 text-left">
+                <button
+                  type="button"
+                  onClick={() => dispatchPromptToAi(commandInput)}
+                  className="flex w-full items-center justify-between gap-2 rounded-[8px] px-3.5 py-2.5 text-[13px] text-[var(--ink-primary)] bg-[var(--accent-brass-soft)] hover:opacity-90 transition cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0 font-medium">
+                    {isComputerControlCommand(commandInput) ? (
+                      <Monitor className="h-3.5 w-3.5 shrink-0 text-[var(--accent-brass)]" />
+                    ) : (
+                      <Cpu className="h-3.5 w-3.5 shrink-0 text-[var(--accent-brass)]" />
+                    )}
+                    <span className="truncate">
+                      {isComputerControlCommand(commandInput)
+                        ? `一句话直接操控电脑：「${commandInput.trim()}」`
+                        : `发送给 ONE AI 中心：「${commandInput.trim()}」`}
+                    </span>
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--accent-brass)]" />
+                </button>
+
+                {searching ? (
+                  <div className="flex items-center gap-2 px-3.5 py-2 text-xs text-[var(--ink-archive)]">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>{isEn ? 'Searching workspace…' : '正在检索站内书库与知识…'}</span>
+                  </div>
+                ) : searchResults.length > 0 ? (
+                  <div className="divide-y divide-[var(--hairline)] pt-0.5">
+                    {searchResults.map((hit) => (
+                      <button
+                        key={hit.id}
+                        type="button"
+                        onClick={() => handleSelectSearchHit(hit)}
+                        className="flex w-full items-center justify-between gap-2 rounded-[7px] px-3.5 py-2 text-[13px] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-[var(--ink-primary)] truncate">{hit.title}</div>
+                          {(hit.subtitle || hit.snippet) && (
+                            <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
+                              {hit.subtitle || hit.snippet}
+                            </div>
+                          )}
+                        </div>
+                        <span className="shrink-0 atelier-mono text-[10px] uppercase tracking-[0.04em] text-[var(--accent-brass)]">
+                          {hit.type}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
         </section>
 
-        {/* 2. Sculpted Obsidian Command & Unified Search Bar */}
-        <section
-          aria-label={isEn ? 'Ask ONE AI or Search' : 'AI 对话与全站搜索'}
-          ref={commandBoxRef}
-          className="relative mt-7 sm:mt-8 [@media(max-height:790px)]:mt-5 w-full max-w-[660px]"
-        >
-          <form
-            onSubmit={handleCommandSubmit}
-            className="one-quantum-beam one-quantum-console flex items-center gap-2.5 rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/92 backdrop-blur-xl pl-4 pr-2 py-2 shadow-[0_20px_60px_rgba(0,0,0,0.34)] focus-within:border-[var(--accent-brass)] transition-all"
+        {/* 3. Asymmetric Spatial Flagship Bento Grid — 4 Core Neural Modules */}
+        <section aria-label={isEn ? 'Core Engines' : '四大核心引擎'} className="mt-6 sm:mt-7 grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+          {/* MODULE 01: AI CENTER (Hero 7-col Spatial Card) */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => onSelectTab('aihub')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTab('aihub'); } }}
+            className="one-quantum-card group relative lg:col-span-7 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[184px]"
           >
-            <Search className="h-4 w-4 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" aria-hidden="true" />
-            <input
-              ref={commandInputRef}
-              type="text"
-              value={commandInput}
-              onFocus={() => setCommandFocused(true)}
-              onChange={(e) => setCommandInput(e.target.value)}
-              placeholder={promptPlaceholder}
-              className="min-w-0 flex-1 bg-transparent py-1.5 text-[14.5px] sm:text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-archive)] focus:outline-none"
-            />
-            <button
-              type="submit"
-              className="inline-flex h-9 items-center gap-1.5 rounded-[6px] bg-[var(--accent-brass)] px-4 text-[12.5px] font-medium tracking-[0.06em] text-[var(--i2-on-brand)] hover:bg-[var(--accent-brass-hover)] active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+            {/* Ambient Neural Constellation Graphic */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 260 180"
+              className="pointer-events-none absolute -right-4 -top-4 h-[190px] w-[250px] text-[var(--accent-brass)] opacity-35 group-hover:opacity-65 transition-opacity duration-500"
             >
-              <span>{isEn ? 'Ask' : '发问'}</span>
-              <ArrowRight className="h-3.5 w-3.5 stroke-[1.75]" />
-            </button>
-          </form>
+              <g stroke="currentColor" strokeWidth="0.8" fill="none">
+                <line x1="60" y1="90" x2="140" y2="48" opacity="0.5" />
+                <line x1="60" y1="90" x2="148" y2="128" opacity="0.5" />
+                <line x1="140" y1="48" x2="215" y2="86" opacity="0.7" />
+                <line x1="148" y1="128" x2="215" y2="86" opacity="0.7" />
+                <line x1="140" y1="48" x2="148" y2="128" strokeDasharray="3 4" opacity="0.4" />
+                <circle cx="140" cy="88" r="64" strokeDasharray="2 7" opacity="0.3" />
+              </g>
+              <circle cx="60" cy="90" r="3.5" fill="currentColor" />
+              <circle cx="140" cy="48" r="4" fill="currentColor" />
+              <circle cx="148" cy="128" r="3.5" fill="currentColor" />
+              <circle cx="215" cy="86" r="5" fill="currentColor" />
+            </svg>
 
-          {computerRun && (
-            <div className="mt-2.5 flex items-center justify-between gap-2.5 rounded-[8px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)] px-3.5 py-2.5 text-[12.5px]">
-              <div className="flex min-w-0 items-center gap-2">
-                {computerRun.running ? (
-                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[var(--accent-brass)]" />
-                ) : (
+            <div className="relative z-10 flex items-start justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-2 atelier-mono text-[10px] uppercase tracking-[0.2em] text-[var(--accent-brass)]">
+                  <span>01</span>
+                  <span className="h-1 w-1 rounded-full bg-[var(--accent-brass)]" />
+                  <span>MULTI-ENGINE NEURAL CORE</span>
+                </div>
+                <h2 className="mt-2 atelier-serif-zh text-[24px] font-medium tracking-[0.03em] text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                  {isAr ? 'مركز الذكاء' : isEn ? 'AI Command Center' : 'AI 智核中心'}
+                </h2>
+                <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-[var(--ink-stone)]">
+                  {isEn
+                    ? 'Deep S2 reasoning, live React/SVG Canvas, multi-expert Council, Futures matrix & Cognitive Memory Graph.'
+                    : '七大旗舰引擎合一：深度推理、全网研究、实时代码画布、AI 绘图、多专家圆桌议会与认知记忆星图。'}
+                </p>
+              </div>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--accent-brass)]/35 bg-[var(--accent-brass-soft)] text-[var(--accent-brass)] transition-transform duration-300 group-hover:scale-105">
+                <Cpu className="h-5 w-5 stroke-[1.6]" />
+              </div>
+            </div>
+
+            <div className="relative z-10 mt-5 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--hairline)]">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { mode: 'research', label: isEn ? 'Research' : '深度研究' },
+                  { mode: 'build', label: isEn ? 'Code Canvas' : '代码画布' },
+                  { mode: 'council', label: isEn ? 'Council' : '专家议会' },
+                  { mode: 'futures', label: isEn ? 'Futures' : '未来推演' },
+                ].map((m) => (
+                  <button
+                    key={m.mode}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      launchAiWithMode(m.mode);
+                    }}
+                    className="rounded-[6px] border border-[var(--hairline-strong)] bg-[var(--bg-console)]/80 px-2.5 py-1 text-[11px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <span className="inline-flex items-center gap-1 atelier-mono text-[11px] text-[var(--accent-brass)]">
+                <span>{isEn ? 'ENTER' : '进入'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+          </div>
+
+          {/* MODULE 02: LIVE INTERPRETER (5-col Acoustic HUD Card) */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('interpreter')}
+            className="one-quantum-card group relative lg:col-span-5 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[184px]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-2 atelier-mono text-[10px] uppercase tracking-[0.2em] text-[var(--accent-brass)]">
+                  <span>02</span>
+                  <span className="h-1 w-1 rounded-full bg-[var(--accent-vermilion)]" />
+                  <span>AR ⇄ ZH ⇄ EN · LIVE</span>
+                </div>
+                <h2 className="mt-2 atelier-serif-zh text-[22px] font-medium tracking-[0.03em] text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                  {isAr ? 'الترجمة الفورية' : isEn ? 'Live Interpreter' : '实时同声传译'}
+                </h2>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--ink-stone)]">
+                  {isEn
+                    ? 'Zero-latency bilingual speech, 180° Face-to-Face mode, system audio capture & floating subtitles.'
+                    : '毫秒级双语语音同传、面对面 180° 翻转、系统内录、点词精查与全局悬浮字幕条。'}
+                </p>
+              </div>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] text-[var(--accent-brass)]">
+                <Languages className="h-5 w-5 stroke-[1.6]" />
+              </div>
+            </div>
+
+            {/* Live Acoustic Spectrum Bar Preview */}
+            <div className="mt-5 flex items-end justify-between gap-3 pt-3 border-t border-[var(--hairline)]">
+              <div className="flex h-8 items-end gap-1" aria-hidden="true">
+                {WAVE_HEIGHTS.map((h, i) => (
                   <span
-                    className={`h-2 w-2 shrink-0 rounded-full ${
-                      computerRun.ok ? 'bg-[var(--accent-brass)]' : 'bg-[var(--accent-vermilion)]'
+                    key={i}
+                    style={{ height: `${Math.round(h * 0.3)}px` }}
+                    className={`w-[3px] rounded-full transition-all duration-300 group-hover:scale-y-125 ${
+                      i % 4 === 0 ? 'bg-[var(--accent-brass)]' : 'bg-[var(--accent-brass)]/45'
                     }`}
                   />
-                )}
-                <span className="truncate text-[var(--ink-primary)]">{computerRun.status}</span>
+                ))}
               </div>
-              {computerRun.running ? (
-                <button
-                  type="button"
-                  onClick={() => computerAbortRef.current?.abort()}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-[var(--hairline-strong)] px-2 py-0.5 text-[11px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  <Square className="h-2.5 w-2.5 fill-current" />
-                  <span>{isEn ? 'Stop' : '停止'}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setComputerRun(null)}
-                  aria-label={isEn ? 'Dismiss' : '关闭'}
-                  className="shrink-0 rounded-[5px] p-1 text-[var(--ink-archive)] hover:text-[var(--ink-primary)] cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <span className="inline-flex items-center gap-1 atelier-mono text-[11px] text-[var(--accent-brass)]">
+                <span>{isEn ? 'LAUNCH' : '开启同传'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
             </div>
-          )}
+          </button>
 
-          {commandFocused && commandInput.trim() && (
-            <div className="atelier-popover absolute inset-x-0 top-[58px] z-40 rounded-[8px] p-1.5 space-y-1">
-              <button
-                type="button"
-                onClick={() => dispatchPromptToAi(commandInput)}
-                className="flex w-full items-center justify-between gap-2 rounded-[6px] px-3 py-2.5 text-left text-[13px] text-[var(--ink-primary)] bg-[var(--accent-brass-soft)] hover:opacity-90 transition cursor-pointer"
-              >
-                <span className="flex items-center gap-2 min-w-0 font-medium">
-                  {isComputerControlCommand(commandInput) ? (
-                    <Monitor className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" />
-                  ) : (
-                    <Cpu className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" />
+          {/* MODULE 03: DIGITAL LIBRARY (5-col 3D Fanned Spines Card) */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('library')}
+            className="one-quantum-card group relative lg:col-span-5 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[180px]"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="inline-flex items-center gap-2 atelier-mono text-[10px] uppercase tracking-[0.2em] text-[var(--accent-brass)]">
+                  <span>03</span>
+                  <span className="h-1 w-1 rounded-full bg-[var(--accent-brass)]" />
+                  <span>41+ FULL-TEXT ARCHIVE</span>
+                </div>
+                <h2 className="mt-2 atelier-serif-zh text-[22px] font-medium tracking-[0.03em] text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                  {isAr ? 'المكتبة الرقمية' : isEn ? 'Digital Library' : '数字图书馆'}
+                </h2>
+                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[var(--ink-stone)]">
+                  {isEn
+                    ? 'Direct-search full-text modern Chinese novels, essays, Quran & Hadith classics, plus EPUB/PDF reader.'
+                    : '全库直搜即读：23 部现代中文白话全本、18 部伊斯兰开源原典、双语伴读与 AI 精讲。'}
+                </p>
+              </div>
+              {/* Fanned 3D Mini Luxury Book Spines */}
+              <div className="relative h-14 w-16 shrink-0" aria-hidden="true">
+                <div className="absolute right-5 top-1 h-12 w-8 rounded-[3px] border border-[var(--accent-brass)]/40 bg-[#1B1916] shadow-md -rotate-12 transition-transform duration-300 group-hover:-rotate-[18deg] group-hover:-translate-x-1" />
+                <div className="absolute right-2.5 top-0.5 h-12 w-8 rounded-[3px] border border-[var(--accent-brass)]/55 bg-[#2A2218] shadow-md -rotate-3 transition-transform duration-300 group-hover:-rotate-6" />
+                <div className="absolute right-0 top-1 h-12 w-8 rounded-[3px] border border-[var(--accent-brass)] bg-gradient-to-br from-[#3A2E1E] to-[#171411] shadow-lg rotate-6 transition-transform duration-300 group-hover:rotate-12 group-hover:translate-x-1 flex items-center justify-center">
+                  <BookOpen className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between gap-2 pt-3 border-t border-[var(--hairline)]">
+              <div className="flex items-center gap-1.5 atelier-mono text-[10.5px] text-[var(--ink-stone)]">
+                <span className="rounded bg-[var(--bg-console)] px-2 py-0.5 text-[var(--ink-primary)]">骆驼祥子</span>
+                <span className="rounded bg-[var(--bg-console)] px-2 py-0.5 text-[var(--ink-primary)]">呼兰河传</span>
+                <span className="hidden sm:inline rounded bg-[var(--bg-console)] px-2 py-0.5 text-[var(--accent-brass)]">古兰经三语</span>
+              </div>
+              <span className="inline-flex items-center gap-1 atelier-mono text-[11px] text-[var(--accent-brass)]">
+                <span>{isEn ? 'READ' : '进入书库'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+          </button>
+
+          {/* MODULE 04: LANGUAGE CENTER (7-col Calligraphy & Mastery Card) */}
+          <button
+            type="button"
+            onClick={() => onSelectTab('arabic-learning')}
+            className="one-quantum-card group relative lg:col-span-7 overflow-hidden rounded-[16px] border border-[var(--hairline-strong)] bg-[var(--bg-elevated)]/88 backdrop-blur-xl p-5 text-left transition-all duration-300 hover:border-[var(--accent-brass)]/65 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between min-h-[180px]"
+          >
+            {/* Subtle Arabic Calligraphy Watermark */}
+            <div
+              aria-hidden="true"
+              dir="rtl"
+              className="pointer-events-none absolute right-6 top-3 atelier-arabic text-[72px] leading-none text-[var(--accent-brass)] opacity-[0.09] group-hover:opacity-[0.16] transition-opacity select-none"
+            >
+              العربية
+            </div>
+
+            <div className="relative z-10 flex items-start justify-between gap-4">
+              <div>
+                <div className="inline-flex items-center gap-2 atelier-mono text-[10px] uppercase tracking-[0.2em] text-[var(--accent-brass)]">
+                  <span>04</span>
+                  <span className="h-1 w-1 rounded-full bg-[var(--accent-brass)]" />
+                  <span>CEFR · ROOTS · FSRS STUDIO</span>
+                  {dueVocabCount > 0 && (
+                    <span className="rounded-full bg-[var(--accent-vermilion)]/18 border border-[var(--accent-vermilion)]/40 px-2 py-0.5 text-[9.5px] text-[var(--accent-vermilion)]">
+                      {dueVocabCount} 待复习
+                    </span>
                   )}
-                  <span className="truncate">
-                    {isComputerControlCommand(commandInput)
-                      ? isEn
-                        ? `Control Mac directly: "${commandInput.trim()}"`
-                        : `一句话直接操控电脑：「${commandInput.trim()}」`
-                      : isEn
-                        ? `Ask ONE: "${commandInput.trim()}"`
-                        : `发送给 ONE：「${commandInput.trim()}」`}
-                  </span>
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 stroke-[1.5] text-[var(--accent-brass)]" />
-              </button>
-
-              {searching ? (
-                <div className="flex items-center gap-2 px-3 py-2 text-xs text-[var(--ink-archive)]">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>{isEn ? 'Searching workspace…' : '正在检索站内内容…'}</span>
                 </div>
-              ) : searchResults.length > 0 ? (
-                <div className="divide-y divide-[var(--hairline)] pt-0.5">
-                  {searchResults.map((hit) => (
-                    <button
-                      key={hit.id}
-                      type="button"
-                      onClick={() => handleSelectSearchHit(hit)}
-                      className="flex w-full items-center justify-between gap-2 rounded-[6px] px-3 py-2 text-left text-[13px] hover:bg-[var(--i2-fill)] transition-colors cursor-pointer"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-[var(--ink-primary)] truncate">{hit.title}</div>
-                        {(hit.subtitle || hit.snippet) && (
-                          <div className="text-[11.5px] text-[var(--ink-stone)] truncate">
-                            {hit.subtitle || hit.snippet}
-                          </div>
-                        )}
-                      </div>
-                      <span className="shrink-0 atelier-mono text-[10px] uppercase tracking-[0.04em] text-[var(--ink-archive)]">
-                        {hit.type}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ) : null}
+                <h2 className="mt-2 atelier-serif-zh text-[24px] font-medium tracking-[0.03em] text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
+                  {isAr ? 'مركز اللغات' : isEn ? 'Language Mastery Center' : '语言大师中心'}
+                </h2>
+                <p className="mt-1.5 max-w-md text-[13px] leading-relaxed text-[var(--ink-stone)]">
+                  {isEn
+                    ? '7-axis CEFR mastery radar, Arabic trilateral root morphology, AI NPC roleplay, shadowing & FSRS flashcards.'
+                    : '七维能力雷达、阿语三辅音词根形态拆解、AI 情景口语对练、影子跟读与科学记忆闪卡闭环。'}
+                </p>
+              </div>
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-console)] text-[var(--accent-brass)]">
+                <GraduationCap className="h-5 w-5 stroke-[1.6]" />
+              </div>
             </div>
-          )}
+
+            <div className="relative z-10 mt-5 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--hairline)]">
+              <div className="flex flex-wrap items-center gap-2 atelier-mono text-[10.5px] text-[var(--ink-stone)]">
+                <span className="inline-flex items-center gap-1 rounded-[5px] bg-[var(--bg-console)] px-2 py-0.5">
+                  <Zap className="h-3 w-3 text-[var(--accent-brass)]" />
+                  FSRS 词卡
+                </span>
+                <span className="rounded-[5px] bg-[var(--bg-console)] px-2 py-0.5">词根与标音解析</span>
+                <span className="hidden sm:inline rounded-[5px] bg-[var(--bg-console)] px-2 py-0.5">情景口语演练</span>
+              </div>
+              <span className="inline-flex items-center gap-1 atelier-mono text-[11px] text-[var(--accent-brass)]">
+                <span>{isEn ? 'TRAIN' : '开始精训'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+              </span>
+            </div>
+          </button>
         </section>
 
-        {/* 3. Open Swiss Architectural Editorial Index — zero SaaS box-soup */}
-        <nav
-          aria-label={isEn ? 'Workspace Applications' : '功能模块'}
-          className="mt-8 sm:mt-10 [@media(max-height:790px)]:mt-5 w-full max-w-[720px]"
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 border-t border-[var(--hairline-strong)]">
-            {indexApps.slice(0, 4).map((app, idx) => {
-              const Icon = app.icon;
-              const num = `0${idx + 1}`;
+        {/* 4. Bottom Glassmorphic Utility Dock + Bilingual Wisdom Capsule */}
+        <footer className="mt-4 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 rounded-[14px] border border-[var(--hairline)] bg-[var(--bg-elevated)]/70 backdrop-blur-xl px-4 py-2.5">
+          {/* Secondary Workspace Modules */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'console', label: isEn ? 'Mac Console' : '控机台', icon: Monitor, onClick: () => onSelectTab('console') },
+              { id: 'schedule', label: isEn ? 'Schedule' : '个人日程', icon: CalendarCheck2, onClick: () => window.dispatchEvent(new Event('one:open-personal-os')) },
+              ...(currentUser
+                ? [{ id: 'chat', label: isEn ? 'Messages' : '通讯中心', icon: MessageCircle, badge: unreadCommCount, onClick: () => onSelectTab('chat') }]
+                : []),
+              ...(canUseBrowser
+                ? [{ id: 'browser', label: isEn ? 'Browser' : '纯净浏览器', icon: Globe2, onClick: () => onSelectTab('one-web') }]
+                : []),
+            ].map((item) => {
+              const Icon = item.icon;
               return (
                 <button
-                  key={app.id}
+                  key={item.id}
                   type="button"
-                  onClick={app.onClick}
-                  className={`one-quantum-card group relative flex items-start justify-between gap-4 border-b border-[var(--hairline)] py-5 sm:py-6 px-3 sm:px-5 text-left transition-all duration-200 hover:bg-[var(--bg-elevated)]/70 cursor-pointer focus-visible:outline-none ${
-                    idx % 2 === 0 ? 'sm:border-r sm:border-[var(--hairline)]' : ''
-                  }`}
+                  onClick={item.onClick}
+                  className="inline-flex items-center gap-1.5 rounded-[8px] border border-[var(--hairline)] bg-[var(--bg-console)]/70 px-3 py-1.5 text-[12px] text-[var(--ink-stone)] hover:border-[var(--accent-brass)]/50 hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
                 >
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-0 left-0 right-0 h-[1px] bg-[var(--accent-brass)] scale-x-0 origin-left transition-transform duration-300 group-hover:scale-x-100"
-                  />
-                  <div className="flex items-start gap-3.5 min-w-0">
-                    <span className="atelier-mono pt-1 text-[11px] tracking-[0.14em] text-[var(--accent-brass)]/80 shrink-0">
-                      {num}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="atelier-serif-zh text-[18px] sm:text-[19px] font-medium tracking-[0.03em] text-[var(--ink-primary)] group-hover:text-[var(--accent-brass)] transition-colors">
-                          {app.label}
-                        </span>
-                        {typeof app.badge === 'number' && app.badge > 0 && (
-                          <span className="atelier-mono text-[10.5px] tracking-[0.08em] text-[var(--accent-vermilion)]">
-                            · {app.badge > 99 ? '99+' : app.badge}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--ink-stone)] line-clamp-1">
-                        {app.subtitle}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 pt-1 shrink-0 text-[var(--ink-archive)] group-hover:text-[var(--accent-brass)] transition-colors">
-                    <Icon className="h-4 w-4 stroke-[1.4] opacity-70 group-hover:opacity-100" />
-                    <ArrowUpRight className="h-3.5 w-3.5 stroke-[1.5] opacity-40 -translate-x-0.5 translate-y-0.5 group-hover:opacity-100 group-hover:translate-x-0 group-hover:translate-y-0 transition-all" />
-                  </div>
+                  <Icon className="h-3.5 w-3.5 text-[var(--accent-brass)]/80" />
+                  <span>{item.label}</span>
+                  {'badge' in item && typeof item.badge === 'number' && item.badge > 0 && (
+                    <span className="atelier-mono text-[10px] text-[var(--accent-vermilion)]">({item.badge})</span>
+                  )}
                 </button>
               );
             })}
           </div>
 
-          {indexApps.length > 4 && (
-            <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-between gap-x-6 gap-y-2 px-2 text-[12px] text-[var(--ink-stone)]">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                {indexApps.slice(4).map((app) => {
-                  const Icon = app.icon;
-                  return (
-                    <button
-                      key={app.id}
-                      type="button"
-                      onClick={app.onClick}
-                      className="group inline-flex items-center gap-1.5 py-1 text-[var(--ink-stone)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
-                    >
-                      <Icon className="h-3.5 w-3.5 stroke-[1.5] opacity-75" />
-                      <span>{app.label}</span>
-                      {typeof app.badge === 'number' && app.badge > 0 && (
-                        <span className="atelier-mono text-[10px] text-[var(--accent-vermilion)]">({app.badge})</span>
-                      )}
-                      <ArrowUpRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="hidden sm:inline atelier-mono text-[10px] tracking-[0.14em] text-[var(--ink-archive)]">
-                ONE · NOIR ATELIER
-              </span>
-            </div>
-          )}
-        </nav>
-
-        {/* 4. Classical Bilingual Aphorism Band */}
-        <section
-          aria-label={isEn ? 'Daily Proverb' : '每日双语箴言'}
-          className="mt-7 sm:mt-8 [@media(max-height:790px)]:mt-4 w-full max-w-[720px] border-t border-[var(--hairline)] pt-4"
-        >
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-4 text-center sm:text-left">
-            <div className="flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3.5 min-w-0">
-              <span
-                dir="rtl"
-                className="atelier-arabic text-[18px] sm:text-[19px] leading-snug text-[var(--accent-brass)]"
-              >
+          {/* Compact Bilingual Proverb Ticker */}
+          <div className="flex items-center justify-between lg:justify-end gap-3 min-w-0 border-t lg:border-t-0 border-[var(--hairline)] pt-2.5 lg:pt-0">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
+              <span dir="rtl" className="atelier-arabic text-[16px] text-[var(--accent-brass)] truncate">
                 {activeProverb.ar}
               </span>
-              <span aria-hidden="true" className="hidden sm:inline text-[var(--hairline-strong)]">·</span>
-              <span className="atelier-serif-zh text-[13px] tracking-[0.04em] text-[var(--ink-stone)]">
+              <span className="text-[12px] text-[var(--ink-stone)] truncate">
                 {isEn ? activeProverb.en : activeProverb.zh}
               </span>
             </div>
-
             <div className="flex items-center gap-0.5 shrink-0">
               <button
                 type="button"
                 onClick={handleSpeakProverb}
                 title={isEn ? 'Listen' : '朗读阿语箴言'}
-                aria-label={isEn ? 'Speak proverb' : '朗读'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                aria-label="朗读"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
-                <Volume2 className="h-3.5 w-3.5 stroke-[1.5]" />
+                <Volume2 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={() => setProverbIdx((i) => (i + 1) % HOME_PROVERBS.length)}
-                title={isEn ? 'Next proverb' : '换一句'}
-                aria-label={isEn ? 'Next proverb' : '换一句'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                title={isEn ? 'Next' : '换一句'}
+                aria-label="换一句"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
-                <RefreshCw className="h-3.5 w-3.5 stroke-[1.5]" />
+                <RefreshCw className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
                 onClick={handleCopyProverb}
                 title={isEn ? 'Copy' : '复制'}
-                aria-label={isEn ? 'Copy proverb' : '复制'}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
+                aria-label="复制"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer"
               >
                 {copiedProverb ? (
-                  <Check className="h-3.5 w-3.5 stroke-[1.6] text-[var(--accent-brass)]" />
+                  <Check className="h-3.5 w-3.5 text-[var(--accent-brass)]" />
                 ) : (
-                  <Copy className="h-3.5 w-3.5 stroke-[1.5]" />
+                  <Copy className="h-3.5 w-3.5" />
                 )}
               </button>
             </div>
           </div>
-        </section>
+        </footer>
       </div>
     </div>
   );

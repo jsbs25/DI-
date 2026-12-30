@@ -248,8 +248,6 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
     wikisourcePages: [
       { page: '釣臺的春晝', label: '钓台的春昼' },
       { page: '臨平登山記', label: '临平登山记' },
-      { page: '浙東景物紀略', label: '浙东景物纪略' },
-      { page: '杭江小曆紀程', label: '杭江小历纪程' },
     ],
   },
   {
@@ -372,7 +370,7 @@ export const MODERN_CHINESE_OPEN_BOOKS: ModernZhOpenBook[] = [
       { page: '秋夜 (魯迅)', label: '秋夜' },
       { page: '影的告别', label: '影的告别' },
       { page: '求乞者', label: '求乞者' },
-      { page: '風筝', label: '风筝' },
+      { page: '風箏', label: '风筝' },
       { page: '好的故事', label: '好的故事' },
       { page: '過客', label: '过客' },
       { page: '雪 (魯迅)', label: '雪' },
@@ -633,15 +631,46 @@ function cleanWikisourceParsedHtml(html: string): string {
   return toSimplifiedChinese(paragraphs.join('\n\n'));
 }
 
+async function fetchWikisourceWithRetry(
+  url: string,
+  init?: RequestInit,
+  onStatus?: (msg: string) => void,
+  maxRetries = 3,
+): Promise<Response> {
+  let lastRes: Response | null = null;
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    try {
+      const res = await fetch(url, init);
+      if (res.ok) return res;
+      lastRes = res;
+      if (res.status !== 429 && res.status < 500) return res;
+    } catch (err) {
+      if (attempt === maxRetries) throw err;
+    }
+    if (attempt < maxRetries) {
+      const waitMs = 1200 * (attempt + 1);
+      onStatus?.(`底本源限流排队中，${(waitMs / 1000).toFixed(1)} 秒后自动续传…`);
+      await new Promise((r) => setTimeout(r, waitMs));
+    }
+  }
+  return lastRes as Response;
+}
+
 /**
  * Expand multiple ProofreadPage (<pages index=.../>) Wikisource pages in minimal batched POSTs
  * (chunked by 10 pages per POST to keep MediaWiki parse fast and never hit rate limits).
  */
-async function parseWikisourcePagesBatch(pageTitles: string[]): Promise<Map<string, string>> {
+async function parseWikisourcePagesBatch(
+  pageTitles: string[],
+  onStatus?: (msg: string) => void,
+): Promise<Map<string, string>> {
   const result = new Map<string, string>();
   if (pageTitles.length === 0) return result;
   const CHUNK_SIZE = 10;
   for (let start = 0; start < pageTitles.length; start += CHUNK_SIZE) {
+    if (start > 0) {
+      await new Promise((r) => setTimeout(r, 450));
+    }
     const sliceTitles = pageTitles.slice(start, start + CHUNK_SIZE);
     const wikitext = sliceTitles
       .map((title, idx) => `ONE_WS_SPLIT_${idx}_START\n{{:${title}}}\nONE_WS_SPLIT_${idx}_END`)
@@ -656,8 +685,8 @@ async function parseWikisourcePagesBatch(pageTitles: string[]): Promise<Map<stri
       format: 'json',
       origin: '*',
     });
-    const res = await fetch('https://zh.wikisource.org/w/api.php', { method: 'POST', body });
-    if (!res.ok) continue;
+    const res = await fetchWikisourceWithRetry('https://zh.wikisource.org/w/api.php', { method: 'POST', body }, onStatus);
+    if (!res?.ok) continue;
     const data = await res.json();
     const html = String(data?.parse?.text?.['*'] || '');
     sliceTitles.forEach((title, idx) => {
@@ -712,9 +741,9 @@ export async function hydrateModernZhOpenBook(
     const url =
       `https://zh.wikisource.org/w/api.php?action=query&prop=revisions&rvslots=main&rvprop=content` +
       `&redirects=1&format=json&formatversion=2&origin=*&titles=${encodeURIComponent(titlesParam)}`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      throw new Error(`同步《${spec.title}》失败（HTTP ${res.status}），请稍后重试`);
+    const res = await fetchWikisourceWithRetry(url, undefined, onStatus);
+    if (!res?.ok) {
+      throw new Error(`同步《${spec.title}》失败（HTTP ${res?.status ?? '网络错误'}），请稍后重试`);
     }
     const data = await res.json();
     const pages: any[] = Array.isArray(data?.query?.pages) ? data.query.pages : [];
@@ -741,7 +770,7 @@ export async function hydrateModernZhOpenBook(
 
   if (needsParseTitles.length > 0) {
     onStatus?.(`正在展开《${spec.title}》精校底本（${needsParseTitles.length} 章）…`);
-    const parsedMap = await parseWikisourcePagesBatch(needsParseTitles);
+    const parsedMap = await parseWikisourcePagesBatch(needsParseTitles, onStatus);
     parsedMap.forEach((val, key) => contentByTitle.set(key, val));
   }
 
@@ -847,8 +876,8 @@ export async function hydrateSingleWikisourceWork(hit: LiveWikisourceHit): Promi
   const url =
     `https://zh.wikisource.org/w/api.php?action=query&prop=revisions&rvslots=main&rvprop=content` +
     `&redirects=1&format=json&formatversion=2&origin=*&titles=${encodeURIComponent(hit.title)}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('暂未能读取该篇正文');
+  const res = await fetchWikisourceWithRetry(url);
+  if (!res?.ok) throw new Error('暂未能读取该篇正文');
   const data = await res.json();
   const page = data?.query?.pages?.[0];
   const raw = String(page?.revisions?.[0]?.slots?.main?.content || page?.revisions?.[0]?.content || '');
