@@ -78,3 +78,26 @@ assert.equal(withPartial[0].translationRuns[1].stableText, '知识');
 assert.equal(withPartial[0].translationRuns[1].draftText, '是光');
 
 console.log('Interpreter semantic stitch regressions passed.');
+
+
+// A late teacher correction after a student paragraph must return to the teacher's run.
+const lateRevision = stitchSemanticParagraphs([
+  caption({ id: 'teacher-1', sourceText: 'الدرس يبدأ الآن', translatedText: '课程现在开始', startMs: 0, speakerId: 'teacher', speakerLabel: '老师' }),
+  caption({ id: 'student-1', sourceText: 'عندي سؤال', translatedText: '我有一个问题', startMs: 2_000, speakerId: 'student', speakerLabel: '学生' }),
+  caption({ id: 'teacher-1', sourceText: 'الدرس بدأ الآن', translatedText: '课程已经开始', startMs: 2_500, endMs: 4_300, speakerId: 'teacher', speakerLabel: '老师' }),
+]);
+assert.equal(lateRevision.length, 2);
+assert.equal(lateRevision[0].speakerId, 'teacher');
+assert.equal(lateRevision[0].sourceRuns[0].text, 'الدرس بدأ الآن');
+assert.equal(semanticParagraphText(lateRevision[0], 'translation'), '课程已经开始');
+assert.equal(lateRevision[1].speakerId, 'student');
+
+// Equal timestamp and segment ID: stale partial must never replace the final run.
+const finalWins = stitchSemanticParagraphs([
+  caption({ id: 'same-id', sourceText: 'النص النهائي', translatedText: '最终译文', startMs: 9_000, status: 'finalized' }),
+  caption({ id: 'same-id', sourceText: 'نص مؤقت', translatedText: '临时译文', startMs: 9_000, status: 'partial' }),
+]);
+assert.equal(finalWins.length, 1);
+assert.equal(finalWins[0].sourceRuns[0].text, 'النص النهائي');
+assert.equal(semanticParagraphText(finalWins[0], 'translation'), '最终译文');
+assert.equal(finalWins[0].isLive, false);
