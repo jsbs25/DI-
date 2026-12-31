@@ -116,21 +116,13 @@ export function stitchSemanticParagraphs(
   });
 
   const paragraphs: SemanticParagraph[] = [];
+  // Segment IDs are stable across the stream. Keep an owner index so late revisions
+  // remain O(1) to locate instead of scanning every paragraph in long lectures.
+  const segmentOwners = new Map<string, { paragraph: SemanticParagraph; index: number }>();
   for (const item of ordered) {
-    // Segment identity is global to the assembled stream, not just the last speaker.
-    // A delayed correction must update the paragraph that originally owned the segment.
-    let owner: SemanticParagraph | undefined;
-    let existingIndex = -1;
-    for (const paragraph of paragraphs) {
-      const index = paragraph.segmentIds.indexOf(item.id);
-      if (index >= 0) {
-        owner = paragraph;
-        existingIndex = index;
-        break;
-      }
-    }
-
-    if (owner && existingIndex >= 0) {
+    const existing = segmentOwners.get(item.id);
+    if (existing) {
+      const { paragraph: owner, index: existingIndex } = existing;
       const sourceRun = makeRun(item);
       const translationRun = { ...sourceRun, text: String(item.translatedText || '') };
       owner.sourceRuns[existingIndex] = sourceRun;
@@ -143,7 +135,9 @@ export function stitchSemanticParagraphs(
 
     const last = paragraphs[paragraphs.length - 1];
     if (!last || !canStitch(last, item)) {
-      paragraphs.push(makeParagraph(item));
+      const paragraph = makeParagraph(item);
+      paragraphs.push(paragraph);
+      segmentOwners.set(item.id, { paragraph, index: 0 });
       continue;
     }
 
@@ -151,6 +145,7 @@ export function stitchSemanticParagraphs(
     last.sourceRuns.push(sourceRun);
     last.translationRuns.push({ ...sourceRun, text: String(item.translatedText || '') });
     last.segmentIds.push(item.id);
+    segmentOwners.set(item.id, { paragraph: last, index: last.segmentIds.length - 1 });
     last.endMs = Math.max(last.endMs, item.endMs);
     last.isLive = last.isLive || sourceRun.partial;
     last.bookmarkKind = item.bookmarkKind || last.bookmarkKind;
