@@ -206,6 +206,28 @@ export const HUB_TOOL_SPECS: UnifiedToolSpec[] = [
     },
   },
   {
+    name: 'desktop_control',
+    description: 'Operate the authenticated owner\'s paired Mac through the existing secure ONE Local Bridge. Use for observing the screen, opening apps or URLs, searching the real browser, checking system status, and other supported desktop actions. Never claim success unless the tool result confirms it. Risky actions remain subject to Jarvis security confirmation.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', description: 'Supported desktop action, such as observe_computer, screen_snapshot, screen_capture, check_app, system_diagnostics, open_app, open_url, browser_search, mac_type, mac_hotkey, send_wechat_message, batch_actions, mac_shell, mac_applescript.' },
+        appName: { type: 'string', description: 'Application name for open_app or check_app.' },
+        url: { type: 'string', description: 'HTTP or HTTPS URL to open.' },
+        query: { type: 'string', description: 'Search query for the real browser.' },
+        contact: { type: 'string', description: 'Contact name for messaging actions.' },
+        message: { type: 'string', description: 'Message body, if sending a message.' },
+        autoSend: { type: 'boolean', description: 'Whether to send the message; high-risk sending is confirmation-gated.' },
+        command: { type: 'string', description: 'Command argument for supported system actions.' },
+        value: { type: 'string', description: 'Text or value for supported desktop actions.' },
+        scope: { type: 'string', description: 'Optional scope for supported actions.' },
+        engine: { type: 'string', description: 'Optional browser search engine.' },
+        actions: { type: 'array', items: { type: 'object' }, description: 'Sub-actions for batch_actions.' }
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'generate_image',
     description:
       'Generate a high-resolution bespoke visual artwork, illustration, poster, photography, or sumi-e ink painting directly into the conversation.',

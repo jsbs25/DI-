@@ -59,6 +59,8 @@ import {
   runCouncilDebate,
 } from './tokenSociety.ts';
 import { submitToNexus } from '../nexus/nexusTerminal.ts';
+import { executeJarvisTool } from './jarvisTools.ts';
+import { classifyJarvisActionRisk } from './jarvisSecurity.ts';
 
 export type HubTaskMode = 'auto' | 'fast' | 'think' | 'research' | 'build' | 'writing' | 'draw' | 'council' | 'futures';
 
@@ -224,7 +226,7 @@ export async function handleAIHubStream(
   req: Request,
   res: Response,
   store: SearchableStore,
-  ctx?: { subjectKey?: string }
+  ctx?: { subjectKey?: string; authUserId?: string; isBoss?: boolean }
 ): Promise<void> {
   const startedAt = Date.now();
   const body = (req.body || {}) as HubStreamRequest;
@@ -915,6 +917,57 @@ export async function handleAIHubStream(
       },
     };
 
+    // Muse is the sole planner; desktop execution is delegated to Jarvis' existing
+    // authenticated Local Bridge adapter and its single security policy gate.
+    const runHubTool = async (toolName: string, args: Record<string, unknown>) => {
+      if (toolName !== 'desktop_control') {
+        return executeHubTool(toolName, args, toolCtx);
+      }
+      if (!ctx?.authUserId) {
+        return {
+          ok: false,
+          toolName,
+          summary: isZh ? '需要先登录，才能安全连接您自己的 Mac。' : 'Sign in before connecting your own Mac.',
+          data: { ok: false, executed: false, desktopOffline: true, error: 'authenticated_owner_required' },
+          durationMs: 1,
+        };
+      }
+      const desktopRisk = classifyJarvisActionRisk(toolName, String(args.action || ''), args);
+      if (desktopRisk !== 'read' && desktopRisk !== 'safe_ui') {
+        return {
+          ok: false,
+          toolName,
+          summary: isZh ? '这项电脑操作涉及输入、发送或系统修改；目前先暂停执行，等待明确确认流程接通。' : 'This desktop action can write, send, or modify the system; execution is paused until explicit confirmation is wired.',
+          data: { ok: false, executed: false, needsConfirm: true, riskTier: desktopRisk, error: 'explicit_confirmation_required' },
+          durationMs: 1,
+        };
+      }
+      const started = Date.now();
+      const result = await executeJarvisTool(toolName, args, {
+        store,
+        authUserId: ctx.authUserId,
+        isBoss: Boolean(ctx.isBoss),
+        subjectKey,
+        isZh,
+        entrypoint: 'super_brain',
+        sendToClient: (payload) => {
+          if (payload.type === 'jarvis_client_action' && payload.action && typeof payload.action === 'object') {
+            emit({ type: 'client_action', action: payload.action });
+            return;
+          }
+          emit(payload);
+        },
+      });
+      const summary = String(result.summary || result.error || (result.ok ? 'Desktop action completed.' : 'Desktop action did not complete.'));
+      return {
+        ok: result.ok === true,
+        toolName,
+        summary,
+        data: result,
+        durationMs: Math.max(1, Date.now() - started),
+      };
+    };
+
     // Self-allocating candidate ranking:
     // - `fast` OR simple `auto` turn -> fastest healthy node first (~300-600ms TTFT!)
     // - `think` / `research` / `build` / deep `auto` -> frontier hydrogen node first!
@@ -1125,7 +1178,7 @@ export async function handleAIHubStream(
                       name: fc.name,
                       status: 'running',
                     });
-                    const tr = await executeHubTool(fc.name, fc.arguments, toolCtx);
+                    const tr = await runHubTool(fc.name, fc.arguments);
                     toolsUsed.push(fc.name);
                     recordHubToolTelemetry(tr.ok);
                     emit({
@@ -1327,7 +1380,7 @@ export async function handleAIHubStream(
               parsedArgs = JSON.parse(tc.argumentsJson || '{}');
             } catch {}
             emit({ type: 'tool_call', id: tc.id, name: tc.name, status: 'running' });
-            const tr = await executeHubTool(tc.name, parsedArgs, toolCtx);
+            const tr = await runHubTool(tc.name, parsedArgs);
             toolsUsed.push(tc.name);
             recordHubToolTelemetry(tr.ok);
             emit({
