@@ -113,6 +113,10 @@ const THIN_BOOK_BLOCKLIST_IDS = new Set([
   "gutenberg:24041",
   "gutenberg:24184",
   "gutenberg:25328",
+  // 永久清除共产主义/共产党相关书目
+  "gutenberg:61",
+  "d6f4249cd11eae1d297e0298",
+  "559b4ef27d41995a51b8ca71",
 ]);
 
 // 主页保持纯净通用人文书房氛围：过滤宗教教义专题书目与来源站名宣传语

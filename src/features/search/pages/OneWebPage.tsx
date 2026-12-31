@@ -15,6 +15,7 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { isExcludedBookLike, isExcludedText } from '../../../utils/contentExclusion.ts';
 
 export interface OneWebPageProps {
   lang?: string;
@@ -162,7 +163,7 @@ export function OneWebPage({ lang }: OneWebPageProps) {
 
   const runLiveApiDiscovery = useCallback(async (query: string, targetEngine: SearchEngineId) => {
     const clean = query.trim();
-    if (!clean || isLikelyUrl(clean)) {
+    if (!clean || isLikelyUrl(clean) || isExcludedText(clean)) {
       setGhResults([]);
       setWikiResults([]);
       return;
@@ -185,7 +186,11 @@ export function OneWebPage({ lang }: OneWebPageProps) {
       ]);
 
       if (ghRes.status === 'fulfilled' && Array.isArray(ghRes.value?.items)) {
-        setGhResults(ghRes.value.items.slice(0, 8));
+        setGhResults(
+          ghRes.value.items
+            .filter((it: any) => !isExcludedBookLike({ name: it?.full_name, description: it?.description, url: it?.html_url }))
+            .slice(0, 8),
+        );
       } else {
         setGhResults([]);
       }
@@ -193,12 +198,15 @@ export function OneWebPage({ lang }: OneWebPageProps) {
       if (wikiRes.status === 'fulfilled' && Array.isArray(wikiRes.value?.query?.search)) {
         const langPrefix = /[\u4e00-\u9fff]/.test(clean) ? 'zh' : 'en';
         setWikiResults(
-          wikiRes.value.query.search.slice(0, 6).map((item: any) => ({
-            pageid: Number(item.pageid),
-            title: String(item.title || ''),
-            snippet: String(item.snippet || '').replace(/<[^>]+>/g, ''),
-            url: `https://${langPrefix}.wikipedia.org/wiki/${encodeURIComponent(String(item.title || ''))}`,
-          })),
+          wikiRes.value.query.search
+            .map((item: any) => ({
+              pageid: Number(item.pageid),
+              title: String(item.title || ''),
+              snippet: String(item.snippet || '').replace(/<[^>]+>/g, ''),
+              url: `https://${langPrefix}.wikipedia.org/wiki/${encodeURIComponent(String(item.title || ''))}`,
+            }))
+            .filter((w: WikiHit) => !isExcludedBookLike({ title: w.title, snippet: w.snippet, url: w.url }))
+            .slice(0, 6),
         );
       } else {
         setWikiResults([]);

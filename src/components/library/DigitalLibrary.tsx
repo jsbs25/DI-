@@ -34,6 +34,7 @@ import {
   Loader2,} from 'lucide-react';
 import type { Book, BookAnnotation, Booklist, BookShelfItem, BookReadingLocation, Language, User } from '../../types/index.ts';
 import type { LibraryAgentAction } from '../../utils/oneAgentController.ts';
+import { isExcludedBookLike } from '../../utils/contentExclusion.ts';
 import {
   ensureOfflineProgressSyncListener,
   flushPendingProgressSync,
@@ -271,7 +272,7 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
     let alive = true;
     fetch(`/api/library/resource-browse?category=${encodeURIComponent(resourceCategory)}`, { credentials: 'include' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (alive && Array.isArray(d?.books)) setCategoryBooks(d.books); })
+      .then((d) => { if (alive && Array.isArray(d?.books)) setCategoryBooks(d.books.filter((b: ExternalRecord) => !isExcludedBookLike(b))); })
       .catch(() => {});
     return () => { alive = false; };
   }, [resourceCategory]);
@@ -284,8 +285,12 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
         .then((d) => {
           if (!alive) return;
           if (Array.isArray(d?.shelves) && d.shelves.length > 0) {
-            setHomeShelves(d.shelves);
-            setRotatingBooks(d.shelves.flatMap((s: any) => s.books || []).slice(0, 12));
+            const cleanShelves = d.shelves.map((s: any) => ({
+              ...s,
+              books: Array.isArray(s.books) ? s.books.filter((b: ExternalRecord) => !isExcludedBookLike(b)) : [],
+            }));
+            setHomeShelves(cleanShelves);
+            setRotatingBooks(cleanShelves.flatMap((s: any) => s.books || []).slice(0, 12));
           }
         })
         .catch(() => {});
@@ -437,15 +442,16 @@ export const DigitalLibrary: React.FC<DigitalLibraryProps> = ({
       // request is allowed to publish its results into the shared UI state.
       if (signal?.aborted || requestId !== libraryLoadEpochRef.current) return;
 
-      const serverBooks: Book[] = Array.isArray(booksRes?.books)
+      const serverBooks: Book[] = (Array.isArray(booksRes?.books)
         ? booksRes.books
         : Array.isArray(booksRes)
           ? booksRes
-          : [];
+          : []
+      ).filter((b: Book) => !isExcludedBookLike(b));
       const mergedMap = new Map<string, Book>();
       serverBooks.forEach((b) => mergedMap.set(b.id, b));
       localImports.forEach((b) => {
-        if (!mergedMap.has(b.id)) mergedMap.set(b.id, b);
+        if (!mergedMap.has(b.id) && !isExcludedBookLike(b)) mergedMap.set(b.id, b);
       });
       const allBooks = Array.from(mergedMap.values());
       setBooks(allBooks);

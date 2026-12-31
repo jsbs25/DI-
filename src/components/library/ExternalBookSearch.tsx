@@ -3,6 +3,7 @@ import { BookOpen, Download, Loader2, Search } from 'lucide-react';
 import type { LibraryLocale } from './one/libraryTypes.ts';
 import { OrbitDots } from '../ui/interactions.tsx';
 import { BookCover } from './one/BookCover.tsx';
+import { isExcludedBookLike, isExcludedText } from '../../utils/contentExclusion.ts';
 
 export interface ExternalRecord {
   id: string;
@@ -161,6 +162,9 @@ export async function fetchExternalSearch(
   q: string,
   signal?: AbortSignal,
 ): Promise<{ results: ExternalRecord[]; facets: SearchFacets | null }> {
+  if (isExcludedText(q)) {
+    return { results: [], facets: null };
+  }
   const params = new URLSearchParams({ q, limit: '10' });
   const [res, resourceRes] = await Promise.all([
     fetch(`/api/library/search?${params.toString()}`, { credentials: 'include', signal }),
@@ -181,7 +185,9 @@ export async function fetchExternalSearch(
   } catch { /* own library optional */ }
   const seen = new Set(own.map(r => `${r.source}:${r.externalId}`));
   return {
-    results: [...own, ...external.filter(r => !seen.has(`${r.source}:${r.externalId}`))],
+    results: [...own, ...external.filter(r => !seen.has(`${r.source}:${r.externalId}`))].filter(
+      r => !isExcludedBookLike(r),
+    ),
     facets: data.facets || null,
   };
 }

@@ -4,6 +4,7 @@ import type { Book } from '../../../types/index.ts';
 import type { ExternalRecord } from '../ExternalBookSearch.tsx';
 import { AppleGalleryBookCard, BookCover, LibraryBookCard } from './BookCover.tsx';
 import type { LibraryLocale } from './libraryTypes.ts';
+import { isExcludedBookLike, isExcludedText } from '../../../utils/contentExclusion.ts';
 import {
   ISLAMIC_OPEN_CLASSICS,
   hydrateIslamicClassicBook,
@@ -204,13 +205,14 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
   );
 
   const matchedShelfBooks = useMemo(() => {
-    if (!trimmedQuery) return [];
+    if (!trimmedQuery || isExcludedText(trimmedQuery)) return [];
     const q = trimmedQuery.toLowerCase();
     return shelfBooks.filter(
       (b) =>
-        b.title.toLowerCase().includes(q) ||
-        (b.author || '').toLowerCase().includes(q) ||
-        (b.description || '').toLowerCase().includes(q),
+        !isExcludedBookLike(b) &&
+        (b.title.toLowerCase().includes(q) ||
+          (b.author || '').toLowerCase().includes(q) ||
+          (b.description || '').toLowerCase().includes(q)),
     );
   }, [shelfBooks, trimmedQuery]);
 
@@ -318,7 +320,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
 
   // Unified Federated Live Search: Chinese Wikisource + Islamic Global APIs + ONE Backend Catalog
   useEffect(() => {
-    if (!trimmedQuery) {
+    if (!trimmedQuery || isExcludedText(trimmedQuery)) {
       setCatalogResults([]);
       setWikisourceHits([]);
       setSearchingRemote(false);
@@ -354,6 +356,7 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
           if (!Array.isArray(list)) return;
           for (const item of list as ExternalRecord[]) {
             if (!item?.id || !item?.title) continue;
+            if (isExcludedBookLike(item)) continue;
             const norm = item.title.trim().toLowerCase();
             if (!norm || seenTitleKeys.has(norm) || shelfTitleSet.has(norm) || modernTitleSet.has(norm)) continue;
             seenTitleKeys.add(norm);
@@ -415,7 +418,9 @@ export const AppleSearchView: React.FC<AppleSearchViewProps> = ({
       .then((data) => {
         if (cancelled) return;
         const rows: ExternalRecord[] = Array.isArray(data?.books)
-          ? data.books.map((b: ExternalRecord) => ({ ...b, sourceName: '' }))
+          ? data.books
+              .filter((b: ExternalRecord) => !isExcludedBookLike(b))
+              .map((b: ExternalRecord) => ({ ...b, sourceName: '' }))
           : [];
         setBrowseRemoteBooks(rows);
       })

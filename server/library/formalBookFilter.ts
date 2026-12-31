@@ -24,8 +24,18 @@ export interface BookQualityCandidate {
 export const MIN_FORMAL_BOOK_PDF_BYTES = 260 * 1024;
 export const MIN_TEXT_BOOK_PDF_BYTES = 160 * 1024;
 
+// Hard-reject Communist Party / Communism / Marxism-Leninism content (2026-12-31 permanent gate)
+export const EXCLUDED_COMMUNIST_CONTENT_RE =
+  /(?:共产党|中国共产党|中共(?!存)|党建|党史|党章|党支部|党员|党旗|党徽|党校|党课|党委|党组|入党|党中央|政治局|共青团|少先队|红军|八路军|新四军|解放军|人民解放军|延安|长征|红岩|建党|建军|中宣部|学习强国|共产主义|社会主义|无产阶级|苏维埃|苏联共产党|苏共|布尔什维克|马克思|列宁|恩格斯|斯大林|毛泽东|毛主席|邓小平|习近平|资本论|共产党宣言|红歌|东方红|人民日报|新华社|求是杂志|中央电视台|央视|\bcommunis[mt]s?\b|\bccp\b|\bcpc\b|\bmarxis[mt]s?\b|\bkarl\s+marx\b|\bmarx,\s*karl\b|\bfriedrich\s+engels\b|\bengels,\s*friedrich\b|\bleninis[mt]s?\b|\bvladimir\s+lenin\b|\bstalin(?:is[mt])?\b|\bmao(?:ism|ist)?\b|\bmao\s+zedong\b|\bchairman\s+mao\b|\bxi\s+jinping\b|\bdeng\s+xiaoping\b|\bbolsheviks?\b|\bproletariat\b|\bpolitburo\b|\bcommunist\s+manifesto\b|\bdas\s+kapital\b|\bred\s+army\b|\bpeople'?s\s+liberation\s+army\b|\bpeople'?s\s+daily\b|\bxinhua\b|\bsoviet\s+union\b|\bussr\b|الشيوعي|الشيوعية|الحزب\s+الشيوعي|كارل\s+ماركس|ماركسية|لينين|ستالين|إنجلز|ماو\s+تسي\s+تونغ|البيان\s+الشيوعي|رأس\s+المال)/i;
+
+export function isExcludedCommunistContent(text?: string | null): boolean {
+  if (!text) return false;
+  return EXCLUDED_COMMUNIST_CONTENT_RE.test(String(text));
+}
+
 // Hard-reject title patterns: periodicals, newspapers, legal filings, exams, flyers, raw dumps
 const NON_BOOK_TITLE_PATTERNS: RegExp[] = [
+  EXCLUDED_COMMUNIST_CONTENT_RE,
   // Chinese non-book documents & periodicals
   /(?:杂志|期刊|学报|周刊|月刊|季刊|双月刊|半月刊|旬刊|日报|晚报|晨报|早报|画报|文摘|报刊|简报|公报|通报|快报|专刊|增刊|特刊|副刊)/,
   /(?:年鉴|年报|年度报告|统计年鉴|工作报告|调查报告|研究报告|评估报告|审计报告|财务报告|调研报告|白皮书|蓝皮书)/,
@@ -121,7 +131,7 @@ export function isFormalPublishedBook(input: BookQualityCandidate): boolean {
     if (re.test(rawTitle)) return false;
   }
 
-  // Check subject & collection metadata for periodicals/theses/ephemera
+  // Check subject & collection metadata for periodicals/theses/ephemera or excluded political content
   const subjectText = Array.isArray(input.subject)
     ? input.subject.join(' ')
     : String(input.subject || '');
@@ -129,7 +139,15 @@ export function isFormalPublishedBook(input: BookQualityCandidate): boolean {
     ? input.collection.join(' ')
     : String(input.collection || '');
   const metaBlob = `${subjectText} ${collectionText}`.trim();
-  if (metaBlob && NON_BOOK_METADATA_RE.test(metaBlob)) {
+  if (metaBlob && (NON_BOOK_METADATA_RE.test(metaBlob) || EXCLUDED_COMMUNIST_CONTENT_RE.test(metaBlob))) {
+    return false;
+  }
+
+  // Check author & description against excluded Communist Party / Communism content
+  if (
+    EXCLUDED_COMMUNIST_CONTENT_RE.test(String(input.author || '')) ||
+    EXCLUDED_COMMUNIST_CONTENT_RE.test(String(input.description || ''))
+  ) {
     return false;
   }
 

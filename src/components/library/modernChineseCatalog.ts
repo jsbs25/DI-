@@ -10,6 +10,7 @@
 
 import type { Book } from '../../types/index.ts';
 import { toSimplifiedChinese } from '../../utils/simplifiedChinese.ts';
+import { isExcludedText } from '../../utils/contentExclusion.ts';
 
 type BookChapter = NonNullable<Book['chapters']>[number];
 
@@ -837,8 +838,8 @@ export async function searchModernChineseWikisource(
   signal?: AbortSignal,
 ): Promise<LiveWikisourceHit[]> {
   const q = query.trim();
-  // Only hit Chinese Wikisource when query contains CJK characters
-  if (!q || !/[\u4e00-\u9fff]/.test(q)) return [];
+  // Only hit Chinese Wikisource when query contains CJK characters and is not excluded
+  if (!q || !/[\u4e00-\u9fff]/.test(q) || isExcludedText(q)) return [];
   try {
     const url =
       `https://zh.wikisource.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=16` +
@@ -852,7 +853,15 @@ export async function searchModernChineseWikisource(
     for (const item of list) {
       const rawTitle = String(item.title || '').trim();
       const simplifiedTitle = toSimplifiedChinese(rawTitle);
-      if (!rawTitle || ANCIENT_OR_LEGAL_NOISE_RE.test(rawTitle) || ANCIENT_OR_LEGAL_NOISE_RE.test(simplifiedTitle)) {
+      const rawSnippet = toSimplifiedChinese(String(item.snippet || '').replace(/<[^>]+>/g, '').trim());
+      if (
+        !rawTitle ||
+        ANCIENT_OR_LEGAL_NOISE_RE.test(rawTitle) ||
+        ANCIENT_OR_LEGAL_NOISE_RE.test(simplifiedTitle) ||
+        isExcludedText(rawTitle) ||
+        isExcludedText(simplifiedTitle) ||
+        isExcludedText(rawSnippet)
+      ) {
         continue;
       }
       const key = simplifiedTitle.toLowerCase();
@@ -862,7 +871,7 @@ export async function searchModernChineseWikisource(
         pageid: Number(item.pageid),
         title: rawTitle,
         simplifiedTitle,
-        snippet: toSimplifiedChinese(String(item.snippet || '').replace(/<[^>]+>/g, '').trim()),
+        snippet: rawSnippet,
       });
       if (filtered.length >= 8) break;
     }

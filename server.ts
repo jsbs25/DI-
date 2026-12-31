@@ -217,6 +217,7 @@ import { buildLibraryFacets, getLibraryConnector, isLibraryConnectorEnabled, lib
 import { runBookHarvest } from './server/bookHarvester.ts';
 import { coverSvg } from './server/coverEngine.ts';
 import { absorbExternalRecords, crawlResourceBatch, curatedHomeShelves, isJunkBook, getResourceBook, getResourceBookByToken, loadResourceLibrary, publicBookToken, readShamelaBookChapters, readShamelaPage, browseResourceLibrary, resourceCategories, resourceCounts, rotatingResourceGroup, searchResourceLibrary, SOURCE_DISPLAY_LABELS, startResourceCrawler, withCover } from './server/resourceLibrary.ts';
+import { isExcludedCommunistContent } from './server/library/formalBookFilter.ts';
 import { convertPdfBufferToEpub3, ensureBookEpubFromChapters, readCachedEpub, writeCachedEpub } from './server/library/epubConverter.ts';
 import { crawlOpenBooks } from './server/bookCrawler.ts';
 import { loadAnyDailyLibraryCatalogFromDisk, loadDailyLibraryCatalogFromDisk, startDailyLibraryCuratorDaemon } from './server/dailyLibraryCurator.ts';
@@ -11750,6 +11751,9 @@ app.get('/api/library/search', async (req, res) => {
     return res.status(400).json({ success: false, error: 'Search query required' });
   }
   if (q.trim().length > 200) return res.status(400).json({ success: false, error: 'Search query must be 200 characters or fewer' });
+  if (isExcludedCommunistContent(q)) {
+    return res.json({ success: true, query: q.trim(), results: [], facets: buildLibraryFacets([]) });
+  }
   try {
     const knownSources: Array<LibrarySource | 'one'> = ['one', 'openlibrary', 'archive', 'gutenberg', 'googlebooks', 'europeana', 'wikisource', 'ar_wikisource', 'openalex', 'crossref', 'arxiv', 'europepmc', 'pmc', 'pubmed', 'shamela', 'qurangallery', 'loc', 'doaj', 'semanticscholar', 'core', 'hindawi', 'turath', 'islamhouse', 'standardebooks', 'aco', 'waqfeya', 'alwaraq', 'islamweb', 'noorbook', 'qdl', 'qaf', 'ctext', 'shuge', 'doab', 'gutendex', 'unpaywall'];
     let selectedSources: LibrarySource[] | undefined;
@@ -11862,6 +11866,9 @@ app.get('/api/library/resource-status', (_req, res) => {
 app.get('/api/library/resource-search', (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!q) return res.status(400).json({ success: false, error: 'Search query required' });
+  if (isExcludedCommunistContent(q)) {
+    return res.json({ success: true, query: q, results: [], counts: resourceCounts() });
+  }
   const results = searchResourceLibrary(q, 24).map(withCover).map(publicBookRecord);
   res.json({ success: true, query: q, results, counts: resourceCounts() });
 });
@@ -13855,6 +13862,11 @@ app.get('/api/discovery/search', async (req, res) => {
       includeExternal,
       useAiIntent
     });
+    if (Array.isArray((result as any)?.results)) {
+      (result as any).results = (result as any).results.filter(
+        (r: any) => !isExcludedCommunistContent(`${r?.name || ''} ${r?.title || ''} ${r?.description || ''} ${r?.url || ''}`),
+      );
+    }
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message || 'Search execution failed' });
@@ -13889,6 +13901,11 @@ app.get('/api/discovery/resources', (req, res) => {
       page,
       limit
     });
+    if (Array.isArray((result as any)?.resources)) {
+      (result as any).resources = (result as any).resources.filter(
+        (r: any) => !isExcludedCommunistContent(`${r?.name || ''} ${r?.title || ''} ${r?.description || ''} ${r?.url || ''}`),
+      );
+    }
     res.json({ success: true, ...result, page, limit });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
