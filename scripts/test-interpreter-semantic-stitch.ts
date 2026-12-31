@@ -77,6 +77,34 @@ assert.equal(withPartial[0].isLive, true);
 assert.equal(withPartial[0].translationRuns[1].stableText, '知识');
 assert.equal(withPartial[0].translationRuns[1].draftText, '是光');
 
+// Stress late revisions after many interleaved speaker paragraphs. This guards the
+// owner-index path used by long classroom sessions without a flaky wall-clock limit.
+const stressBase = Array.from({ length: 2_000 }, (_, index) =>
+  caption({
+    id: `stress-${index}`,
+    sourceText: `الجملة الأصلية ${index}`,
+    translatedText: `原始句子 ${index}`,
+    startMs: index * 1_000,
+    speakerId: index % 2 ? 'student-1' : 'teacher-1',
+    speakerLabel: index % 2 ? '学生' : '老师',
+  }),
+);
+const stressRevisions = Array.from({ length: 2_000 }, (_, index) =>
+  caption({
+    id: `stress-${index}`,
+    sourceText: `الجملة المصححة ${index}`,
+    translatedText: `修正句子 ${index}`,
+    startMs: 3_000_000 + index,
+    speakerId: index % 2 ? 'student-1' : 'teacher-1',
+    speakerLabel: index % 2 ? '学生' : '老师',
+  }),
+);
+const stressResult = stitchSemanticParagraphs([...stressBase, ...stressRevisions]);
+assert.equal(stressResult.length, 2_000);
+for (const paragraph of stressResult) {
+  assert.match(paragraph.sourceRuns[0].text, /^الجملة المصححة /u);
+}
+
 console.log('Interpreter semantic stitch regressions passed.');
 
 
