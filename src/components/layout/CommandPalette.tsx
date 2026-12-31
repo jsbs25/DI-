@@ -14,7 +14,6 @@ import {
   Loader2,
   ArrowUpRight,
   CalendarCheck2,
-  Monitor,
   Globe2,
   Layers,
   Mic,
@@ -52,7 +51,7 @@ const ITEMS = [
   { tab: 'interpreter', zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية', icon: Languages },
   { tab: 'arabic-learning', zh: '语言中心', en: 'Language Center', ar: 'مركز اللغات', icon: GraduationCap },
   { tab: 'library', zh: '数字图书馆', en: 'Digital Library', ar: 'المكتبة الرقمية', icon: BookOpen },
-  { tab: 'console', zh: '控机台 · Mac 桌面控制', en: 'Mac Control Console', ar: 'وحدة التحكم', icon: Monitor },
+  { tab: 'one-web', zh: '真浏览器 · Google & GitHub', en: 'True Browser · Google & GitHub', ar: 'المتصفح', icon: Globe2 },
   { tab: 'chat', zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل', icon: MessageSquare },
 ];
 
@@ -233,8 +232,8 @@ export const CommandPalette: React.FC<Props> = ({
 
   return (
     <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="fixed inset-0 z-[80] flex items-start justify-center pt-[9vh] px-4 sm:px-6">
-      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-[#141413]/25 backdrop-blur-[2px]" onClick={() => onOpenChange(false)} />
-      <Command className="atelier-popover relative w-full max-w-[600px] overflow-hidden text-[var(--ink-primary)]" shouldFilter>
+      <div className="i2-modal-backdrop i2-fade-in absolute inset-0 bg-black/45 backdrop-blur-[10px]" onClick={() => onOpenChange(false)} />
+      <Command className="liquid-glass-panel relative w-full max-w-[620px] overflow-hidden rounded-[26px] text-[var(--ink-primary)]" shouldFilter>
         <div className="flex items-center gap-3 border-b border-[var(--i2-separator)] px-4 py-3.5">
           <span className="dark:hidden shrink-0">
             <ParadiseBrandEmblem variant="medallion" size={24} surface="light" />

@@ -8,7 +8,6 @@ import {
   Home,
   Languages,
   MessageCircle,
-  Monitor,
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -55,9 +54,8 @@ const CORE_ITEMS: NavItem[] = [
   { id: 'interpreter', tab: 'interpreter', icon: Languages, label: { zh: '实时翻译', en: 'Live Translate', ar: 'الترجمة الفورية' } },
   { id: 'language', tab: 'arabic-learning', icon: GraduationCap, label: { zh: '语言中心', en: 'Language', ar: 'مركز اللغات' } },
   { id: 'library', tab: 'library', icon: BookOpen, label: { zh: '数字图书馆', en: 'Library', ar: 'المكتبة' } },
-  { id: 'console', tab: 'console', icon: Monitor, label: { zh: '控机台', en: 'Mac Console', ar: 'لوحة التحكم' } },
+  { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '真浏览器', en: 'True Browser', ar: 'المتصفح' } },
   { id: 'chat', tab: 'chat', icon: MessageCircle, label: { zh: '通讯中心', en: 'Messages', ar: 'مركز التواصل' } },
-  { id: 'browser', tab: 'one-web', icon: Globe2, label: { zh: '浏览器', en: 'Browser', ar: 'المتصفح' } },
 ];
 
 const ACCOUNT_ITEMS: NavItem[] = [
@@ -105,16 +103,16 @@ export const DesktopSidebar: React.FC<Props> = ({
         onClick={() => onSelectTab(item.tab)}
         className={`group relative flex w-full items-center ${
           collapsed ? 'justify-center px-0 h-10' : 'gap-3 px-3.5 h-10'
-        } rounded-[6px] text-[13px] transition-colors duration-150 cursor-pointer focus-visible:outline-none ${
+        } rounded-[12px] text-[13px] transition-all duration-200 cursor-pointer focus-visible:outline-none ${
           active
-            ? 'text-[var(--ink-primary)] font-medium bg-[var(--i2-fill)]'
+            ? 'liquid-glass-pill text-[var(--ink-primary)] font-medium'
             : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)]'
         }`}
       >
         {active && (
           <span
             aria-hidden="true"
-            className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-[var(--accent-brass)]"
+            className="absolute left-0.5 top-2.5 bottom-2.5 w-[2.5px] rounded-full bg-[var(--accent-brass)] shadow-[0_0_10px_rgba(212,176,122,0.8)]"
           />
         )}
         <Icon
@@ -139,7 +137,7 @@ export const DesktopSidebar: React.FC<Props> = ({
 
   return (
     <aside
-      className={`one-neural-rail hidden lg:flex fixed left-0 top-[var(--one-safe-top)] bottom-0 z-[56] flex-col border-r border-[var(--hairline)] bg-[var(--bg-paper)] text-[var(--ink-primary)] transition-[width] duration-200 ease-out ${
+      className={`one-neural-rail liquid-glass-rail hidden lg:flex fixed left-0 top-[var(--one-safe-top)] bottom-0 z-[56] flex-col border-r border-[var(--hairline)] text-[var(--ink-primary)] transition-[width] duration-200 ease-out ${
         collapsed ? 'w-[68px]' : 'w-[224px]'
       }`}
     >
@@ -173,7 +171,7 @@ export const DesktopSidebar: React.FC<Props> = ({
             type="button"
             onClick={onToggleCollapsed}
             aria-label={lang === 'en' ? 'Collapse sidebar' : '收起侧边栏'}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-[10px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors"
             title={lang === 'en' ? 'Collapse' : '收起侧边栏'}
           >
             <PanelLeftClose className="h-4 w-4 stroke-[1.5]" />
@@ -196,7 +194,7 @@ export const DesktopSidebar: React.FC<Props> = ({
               onClick={onOpenPersonalOs}
               className={`group relative flex w-full items-center ${
                 collapsed ? 'justify-center px-0 h-10' : 'gap-3 px-3.5 h-10'
-              } rounded-[8px] text-[13px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[#141413]/[0.035] transition-colors duration-150 cursor-pointer focus-visible:outline-none`}
+              } rounded-[12px] text-[13px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] transition-colors duration-150 cursor-pointer focus-visible:outline-none`}
             >
               <CalendarCheck2 className="h-[17px] w-[17px] shrink-0 stroke-[1.55] text-[var(--ink-stone)]/85 group-hover:text-[var(--ink-primary)] transition-colors" />
               {!collapsed && <span className="truncate whitespace-nowrap tracking-[0.015em]">{personalOsLabel}</span>}
@@ -254,7 +252,7 @@ export const DesktopSidebar: React.FC<Props> = ({
             type="button"
             onClick={onToggleCollapsed}
             aria-label={lang === 'en' ? 'Expand sidebar' : '展开侧边栏'}
-            className="group relative flex w-full h-9 items-center justify-center rounded-[8px] text-[var(--ink-archive)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] cursor-pointer transition-colors mt-1"
+            className="group relative flex w-full h-9 items-center justify-center rounded-[10px] text-[var(--ink-archive)] hover:bg-[var(--i2-fill)] hover:text-[var(--ink-primary)] cursor-pointer transition-colors mt-1"
             title={lang === 'en' ? 'Expand sidebar' : '展开侧边栏'}
           >
             <PanelLeftOpen className="h-4 w-4 stroke-[1.5]" />

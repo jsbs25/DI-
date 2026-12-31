@@ -21,7 +21,7 @@ export function SupportButton({ lang = 'zh' }: { lang?: string }) {
         onClick={() => setOpen(true)}
         aria-label="支持：打开赞赏码"
         title="支持"
-        className="inline-flex h-8 shrink-0 items-center justify-center rounded-[6px] border border-[var(--hairline-strong)] bg-transparent px-2.5 text-[12px] font-normal tracking-[0.04em] text-[var(--ink-stone)] transition-colors hover:border-[var(--ink-primary)] hover:text-[var(--ink-primary)] active:opacity-70 cursor-pointer whitespace-nowrap"
+        className="liquid-glass-pill inline-flex h-8 shrink-0 items-center justify-center rounded-full px-3 text-[12px] font-normal tracking-[0.04em] text-[var(--ink-stone)] transition-colors hover:text-[var(--ink-primary)] active:opacity-70 cursor-pointer whitespace-nowrap"
       >
         {label}
       </button>
@@ -32,11 +32,11 @@ export function SupportButton({ lang = 'zh' }: { lang?: string }) {
           aria-modal="true"
           aria-label="燃灯同学的赞赏码"
           onClick={() => setOpen(false)}
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-[#141413]/45 backdrop-blur-[2px] p-4"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/50 backdrop-blur-[10px] p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-[min(90vw,400px)] rounded-[12px] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-5 text-center shadow-[0_20px_60px_rgba(20,20,19,0.18)]"
+            className="liquid-glass-panel relative w-[min(90vw,400px)] rounded-[24px] p-5 text-center"
           >
             <div className="mb-3 flex items-center justify-between">
               <span className="atelier-serif-zh text-[14px] text-[var(--ink-primary)]">

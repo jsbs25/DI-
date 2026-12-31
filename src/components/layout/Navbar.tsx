@@ -29,7 +29,6 @@ import {
   type PushPermissionState,
 } from '../../utils/pushNotifications.ts';
 import { useAtelierInkState } from '../atelier/atelierInkBus.ts';
-import { JarvisSwitchButton } from '../jarvis/JarvisSwitchButton.tsx';
 
 interface NavbarProps {
   currentTab: string;
@@ -71,7 +70,6 @@ const SUBPAGE_TITLES: Record<string, { zh: string; en: string; ar: string }> = {
   settings: { zh: '设置与安全', en: 'Settings', ar: 'الإعدادات' },
   profile: { zh: '个人主页', en: 'Profile', ar: 'الملف' },
   call: { zh: '实时通话', en: 'Calls', ar: 'المكالمات' },
-  console: { zh: '控机台', en: 'Mac Console', ar: 'وحدة التحكم' },
 };
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -171,7 +169,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       )}
       <header
-        className={`one-topbar fixed top-0 right-0 z-[55] pointer-events-auto border-b border-[var(--hairline)] text-[var(--ink-primary)] pt-[var(--one-safe-top)] transition-[left,background-color] duration-200 ease-out ${
+        className={`one-topbar liquid-glass-bar fixed top-0 right-0 z-[55] pointer-events-auto border-b border-[var(--hairline)] text-[var(--ink-primary)] pt-[var(--one-safe-top)] transition-[left,background-color] duration-200 ease-out ${
           desktopSidebarVisible
             ? desktopSidebarExpanded
               ? 'left-0 lg:left-[224px]'
@@ -180,39 +178,32 @@ export const Navbar: React.FC<NavbarProps> = ({
         }`}
       >
         <div className="mx-auto grid h-[54px] w-full max-w-[1440px] grid-cols-[minmax(0,auto)_minmax(0,1fr)_minmax(0,auto)] items-center gap-2 pl-[max(1rem,var(--one-safe-left))] pr-[max(1rem,var(--one-safe-right))] sm:pl-[max(1.5rem,var(--one-safe-left))] sm:pr-[max(1.5rem,var(--one-safe-right))] lg:pl-[max(1.75rem,var(--one-safe-left))] lg:pr-[max(1.75rem,var(--one-safe-right))]">
-          {/* Left: Clean Brand on Home (<lg), Clean Back + Title on Mobile Subpages (<lg), Jarvis Switch */}
+          {/* Left: Clean Brand on Home (<lg), Clean Back + Title on Subpages */}
           <div className="flex min-w-0 items-center gap-2 sm:gap-2.5 justify-self-start">
             {isGardenHome ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onOpenPrivateSpace) onOpenPrivateSpace();
-                    else {
-                      onSelectTab('globe');
-                      window.dispatchEvent(new Event('one-garden-reset-view'));
-                    }
-                  }}
-                  title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
-                  className={`flex h-9 items-center gap-1.5 cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
-                >
-                  <span className="atelier-serif text-[20px] font-medium tracking-[0.2em] text-[var(--ink-primary)] leading-none">
-                    ONE
-                  </span>
-                  <span className={`atelier-vermilion-dot${inkState.isLive ? ' is-active' : ''}`} />
-                </button>
-                <span
-                  aria-hidden="true"
-                  className={`h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
-                />
-                <JarvisSwitchButton lang={lang} />
-              </>
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenPrivateSpace) onOpenPrivateSpace();
+                  else {
+                    onSelectTab('globe');
+                    window.dispatchEvent(new Event('one-garden-reset-view'));
+                  }
+                }}
+                title={lang === 'zh' ? 'ONE 独一 · 私人空间' : 'ONE · Private Space'}
+                className={`flex h-9 items-center gap-1.5 cursor-pointer shrink-0 ${desktopSidebarVisible ? 'lg:hidden' : ''}`}
+              >
+                <span className="atelier-serif text-[20px] font-medium tracking-[0.2em] text-[var(--ink-primary)] leading-none">
+                  ONE
+                </span>
+                <span className={`atelier-vermilion-dot${inkState.isLive ? ' is-active' : ''}`} />
+              </button>
             ) : (
               <>
                 <button
                   type="button"
                   onClick={() => onSelectTab('globe')}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[6px] px-1.5 text-[12.5px] tracking-[0.03em] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] tracking-[0.03em] text-[var(--ink-stone)] hover:bg-[var(--i2-fill)] hover:text-[var(--ink-primary)] whitespace-nowrap shrink-0 transition-colors cursor-pointer"
                   aria-label={lang === 'ar' ? 'العودة إلى الرئيسية ONE' : lang === 'en' ? 'Back to Home' : '返回首页'}
                 >
                   <ArrowLeft className="h-4 w-4 qi-flip-rtl shrink-0 stroke-[1.55]" />
@@ -228,14 +219,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                         : SUBPAGE_TITLES[currentTab].zh}
                   </h1>
                 )}
-
-                <span
-                  aria-hidden="true"
-                  className="hidden lg:inline-block h-3.5 w-[1px] bg-[var(--hairline-strong)] shrink-0"
-                />
-                <span className="hidden lg:inline-flex">
-                  <JarvisSwitchButton lang={lang} />
-                </span>
               </>
             )}
           </div>
@@ -253,20 +236,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             )}
           </div>
 
-          {/* Right: Quiet Editorial Utilities */}
+          {/* Right: Liquid Glass Utilities */}
           <div className="flex shrink-0 items-center justify-self-end gap-1 sm:gap-2">
-            {!isGardenHome && (
-              <span className="inline-flex lg:hidden">
-                <JarvisSwitchButton lang={lang} compact />
-              </span>
-            )}
             {onOpenPersonalOs && !isGardenHome && (
               <button
                 type="button"
                 onClick={onOpenPersonalOs}
                 title={lang === 'zh' ? '个人日程与待办' : 'Schedule & Tasks'}
                 aria-label={lang === 'zh' ? '个人日程' : 'Schedule & Tasks'}
-                className="flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
+                className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[12px] text-[var(--ink-stone)] hover:bg-[var(--i2-fill)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
               >
                 <CalendarCheck2 className="h-3.5 w-3.5 stroke-[1.5] shrink-0" />
                 <span className="hidden md:inline whitespace-nowrap tracking-[0.02em]">
@@ -281,7 +259,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onOpenCommand}
                 title={lang === 'zh' ? '全站统一搜索 (⌘K)' : 'Unified Search (⌘K)'}
                 aria-label={lang === 'zh' ? '全站搜索' : 'Unified Search'}
-                className="flex h-8 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
+                className="liquid-glass-pill flex h-8 items-center gap-1.5 rounded-full px-3 text-[12px] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer shrink-0"
               >
                 <Search className="h-3.5 w-3.5 stroke-[1.5] shrink-0" />
                 <kbd className="hidden lg:inline atelier-mono text-[10px] tracking-[0.04em] text-[var(--ink-archive)]">⌘K</kbd>
@@ -326,7 +304,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 onClick={onToggleTheme}
                 title={theme === 'dark' ? (lang === 'en' ? 'Switch to Warm Parchment' : '切换古籍宣纸浅色') : (lang === 'en' ? 'Switch to Noir Obsidian' : '切换玄墨曜石深色')}
                 aria-label={theme === 'dark' ? 'Switch to Warm Parchment' : 'Switch to Noir Obsidian'}
-                className="flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--ink-stone)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer shrink-0"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-[var(--ink-stone)] hover:bg-[var(--i2-fill)] hover:text-[var(--accent-brass)] transition-colors cursor-pointer shrink-0"
               >
                 {theme === 'dark' ? (
                   <Sun className="h-3.5 w-3.5 stroke-[1.55]" />
@@ -344,26 +322,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                 aria-expanded={langMenuOpen}
                 aria-haspopup="menu"
                 onClick={() => { setLangMenuOpen((v) => !v); setUserDropdownOpen(false); }}
-                className="flex h-8 items-center gap-0.5 rounded-[6px] px-2 atelier-mono text-[11px] tracking-[0.04em] text-[var(--ink-stone)] hover:bg-[#141413]/[0.04] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
+                className="liquid-glass-pill flex h-8 items-center gap-0.5 rounded-full px-2.5 atelier-mono text-[11px] tracking-[0.04em] text-[var(--ink-stone)] hover:text-[var(--ink-primary)] transition-colors cursor-pointer"
               >
                 <span className="uppercase">{lang}</span>
                 <ChevronDown className="h-3 w-3 opacity-60" />
               </button>
               {langMenuOpen && (
-                <div role="menu" className="absolute right-0 z-[60] mt-2 w-36 rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] py-1 text-[var(--ink-primary)] shadow-[0_12px_32px_rgba(20,20,19,0.09)]">
+                <div role="menu" className="liquid-glass-panel absolute right-0 z-[60] mt-2 w-36 rounded-[16px] py-1.5 text-[var(--ink-primary)]">
                   {languages.map((l) => (
                     <button
                       key={l.code}
                       type="button"
                       onClick={() => { onSelectLang(l.code); setLangMenuOpen(false); }}
-                      className={`flex w-full items-center justify-between px-3 py-2 text-left text-xs cursor-pointer transition-colors ${
+                      className={`flex w-full items-center justify-between px-3.5 py-2 text-left text-xs cursor-pointer transition-colors ${
                         lang === l.code
-                          ? 'text-[var(--ink-primary)] font-medium bg-[#141413]/[0.045]'
-                          : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[#141413]/[0.025]'
+                          ? 'text-[var(--ink-primary)] font-medium bg-[var(--i2-fill)]'
+                          : 'text-[var(--ink-stone)] hover:text-[var(--ink-primary)] hover:bg-[var(--i2-fill)]'
                       }`}
                     >
                       <span>{l.label}</span>
-                      {lang === l.code && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-vermilion)]" />}
+                      {lang === l.code && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-brass)]" />}
                     </button>
                   ))}
                 </div>
@@ -377,7 +355,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   aria-expanded={userDropdownOpen}
                   aria-haspopup="menu"
                   onClick={() => { setUserDropdownOpen((v) => !v); setLangMenuOpen(false); }}
-                  className="flex h-8 items-center gap-2 rounded-[6px] pl-1 pr-1.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.04] transition-colors cursor-pointer"
+                  className="liquid-glass-pill flex h-8 items-center gap-2 rounded-full pl-1 pr-2.5 text-[var(--ink-primary)] transition-colors cursor-pointer"
                   title={currentUser.displayName}
                 >
                   <span className="relative h-6 w-6 shrink-0">
@@ -393,7 +371,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   <ChevronDown className={`${isGardenHome ? 'hidden lg:inline' : 'hidden md:inline'} h-3 w-3 opacity-55`} />
                 </button>
                 {userDropdownOpen && (
-                  <div role="menu" className="absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-[10px] border border-[var(--hairline-strong)] bg-[var(--bg-paper)] py-2 text-xs text-[var(--ink-primary)] shadow-[0_14px_36px_rgba(20,20,19,0.1)]">
+                  <div role="menu" className="liquid-glass-panel absolute right-0 mt-2 w-60 max-w-[calc(100vw-1.5rem)] rounded-[18px] py-2 text-xs text-[var(--ink-primary)]">
                     <div className="mb-1 flex items-center gap-2.5 border-b border-[var(--hairline)] px-3.5 py-2.5">
                       {companionEdition && !customAvatar ? (
                         <CompanionAvatar edition={companionEdition} size={34} phase="idle" />
@@ -427,34 +405,34 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <button
                         type="button"
                         onClick={() => { setUserDropdownOpen(false); onOpenBossKeys(); }}
-                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--accent-vermilion)] font-medium hover:bg-[#141413]/[0.03] cursor-pointer"
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--accent-vermilion)] font-medium hover:bg-[var(--i2-fill)] cursor-pointer"
                       >
                         <KeyRound className="h-3.5 w-3.5 stroke-[1.5]" />
                         <span>{lang === 'en' ? 'Boss Unlock Key Manager' : 'Boss 钥匙码管理'}</span>
                       </button>
                     )}
                     <PWAInstallButton lang={lang} variant="menu-item" onActionDone={() => setUserDropdownOpen(false)} />
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); void handleEnablePush(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.03] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); void handleEnablePush(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer">
                       <BellRing className="h-3.5 w-3.5 stroke-[1.5]" />
                       <span>{pushPerm === 'granted' ? (lang === 'zh' ? '后台来电/消息通知（测试）' : 'Test Background Alerts') : (lang === 'zh' ? '开启后台来电与消息推送' : 'Enable Push Alerts')}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.03] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenProfile(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer">
                       <UserIcon className="h-3.5 w-3.5 stroke-[1.5]" />
                       <span>{t.myProfile || 'Profile'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenOnboarding(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.03] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenOnboarding(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer">
                       <MapPin className="h-3.5 w-3.5 stroke-[1.5]" />
                       <span>{lang === 'zh' ? '编辑个人坐标' : lang === 'ar' ? 'تعديل الموقع' : 'Edit Location'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onToggleLocationPrivacy(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.03] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onToggleLocationPrivacy(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer">
                       {currentUser.location?.isPublic ? <Eye className="h-3.5 w-3.5 stroke-[1.5]" /> : <EyeOff className="h-3.5 w-3.5 stroke-[1.5] text-[var(--ink-archive)]" />}
                       <span>{currentUser.location?.isPublic ? t.locationPublic : t.locationPrivate}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[#141413]/[0.03] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onOpenSecurity?.(); }} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-[var(--ink-primary)] hover:bg-[var(--i2-fill)] cursor-pointer">
                       <ShieldCheck className="h-3.5 w-3.5 stroke-[1.5]" />
                       <span>{lang === 'zh' ? '账户、安全与系统健康' : 'Account, Security & Health'}</span>
                     </button>
-                    <button type="button" onClick={() => { setUserDropdownOpen(false); onLogout(); }} className="mt-1 flex w-full items-center gap-2.5 border-t border-[var(--hairline)] px-3.5 py-2.5 text-[var(--accent-vermilion)] hover:bg-[#141413]/[0.03] cursor-pointer">
+                    <button type="button" onClick={() => { setUserDropdownOpen(false); onLogout(); }} className="mt-1 flex w-full items-center gap-2.5 border-t border-[var(--hairline)] px-3.5 py-2.5 text-[var(--accent-vermilion)] hover:bg-[var(--i2-fill)] cursor-pointer">
                       <LogOut className="h-3.5 w-3.5 stroke-[1.5]" />
                       <span>{t.logOut || 'Log out'}</span>
                     </button>

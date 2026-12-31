@@ -108,8 +108,6 @@ const AuthModal = lazyWithRetry(() => import('./components/auth/AuthModal.tsx').
 const OnboardingModal = lazyWithRetry(() => import('./components/auth/OnboardingModal.tsx').then(m => ({ default: m.OnboardingModal })));
 const AccountSecurityModal = lazyWithRetry(() => import('./components/auth/AccountSecurityModal.tsx').then(m => ({ default: m.AccountSecurityModal })));
 const PersonalOsPanel = lazyWithRetry(() => import('./components/home/PersonalOsPanel.tsx').then(m => ({ default: m.PersonalOsPanel })));
-const OneJarvisHud = lazyWithRetry(() => import('./components/jarvis/OneJarvisHud.tsx').then(m => ({ default: m.OneJarvisHud })));
-const MacConsolePage = lazyWithRetry(() => import('./components/jarvis/MacConsolePage.tsx').then(m => ({ default: m.MacConsolePage })));
 
 // 模块懒加载占位：骨架屏（阶段 3），不再用转圈
 const WorkspaceFallback: React.FC = () => (
@@ -237,10 +235,10 @@ export default function App() {
 
   const t = translations[lang] || translations.zh;
   // ONE 精密冷白神经中枢：媒体空间与研究中心从界面入口安全撤除（底层源码与数据保留不删），旧链接平滑回到中枢主页。
-  const DISABLED_TABS = new Set(['research', 'media', 'venus', 'saturn', 'feed', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
+  const DISABLED_TABS = new Set(['console', 'research', 'media', 'venus', 'saturn', 'feed', 'mercury', 'moon', 'academy', 'universe', 'knowledge', 'network', 'crawler', 'creator', 'game', 'community', 'brand']);
   const normalizeModule = (m: string | null | undefined): string => {
     const raw = (m || '').trim().toLowerCase();
-    const alias: Record<string, string> = { console: 'console', mac: 'console', 'mac-console': 'console', kongjitai: 'console', search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
+    const alias: Record<string, string> = { console: 'globe', mac: 'globe', 'mac-console': 'globe', kongjitai: 'globe', search: 'one-search', web: 'one-web', browser: 'one-web', ai: 'aihub', aihub: 'aihub', 'ai-center': 'aihub', ai_center: 'aihub', interpreter: 'interpreter', translate: 'interpreter', 'one-interpreter': 'interpreter', 'one-search': 'one-search', 'one-web': 'one-web', research: 'globe', study: 'globe', media: 'globe', venus: 'globe', music: 'globe', saturn: 'globe', video: 'globe', movies: 'globe', movie: 'globe', drama: 'globe', films: 'globe', cinema: 'globe', games: 'globe', studio: 'globe', academy: 'arabic-learning', learning: 'arabic-learning', arabic: 'arabic-learning', messages: 'chat', comm: 'chat', discover: 'globe', universe: 'globe', spaces: 'globe', home: 'globe', 'personal-os': 'globe', vpn: 'globe', proxy: 'globe' };
     const resolved = alias[raw] || raw || 'globe';
     return DISABLED_TABS.has(resolved) ? 'globe' : resolved;
   };
@@ -256,7 +254,7 @@ export default function App() {
       return 'interpreter';
     }
     if (pathLower === '/console' || pathLower.startsWith('/console/')) {
-      return 'console';
+      return 'globe';
     }
     if (/^\/search\/results\/[^/]+$/.test(pathLower)) {
       return 'one-search-results';
@@ -1723,17 +1721,6 @@ export default function App() {
             )}
           </div>
         )}
-        {currentTab === 'console' && (
-          <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--color-one-text)] min-h-[100dvh] ${pageEnterClass}`}>
-            <MacConsolePage
-              lang={lang}
-              onOpenBook={(bookId) => {
-                setLibraryFocusBookId(bookId);
-                navigateToTab('library');
-              }}
-            />
-          </div>
-        )}
         {currentTab === 'one-search' && (
           <div className={`w-full max-w-full pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] text-[var(--i2-text)] min-h-[100dvh] ${pageEnterClass}`}>
             <OneSearchPage lang={lang} isBoss={Boolean(currentUser?.isBoss || currentUser?.role === 'boss')} canUseBrowser={true} onNavigateTab={navigateToTab} />
@@ -1766,36 +1753,36 @@ export default function App() {
         {false && currentTab === 'academy' && <div className="min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[var(--one-safe-bottom)] bg-[var(--color-one-bg)] text-[var(--color-one-text)]"><MoonAcademy lang={lang} currentUser={currentUser} onBack={goBack} /></div>}
         {currentTab === 'settings' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
+            <div className="liquid-glass-panel max-w-lg w-full rounded-[26px] p-7 sm:p-9 space-y-5">
               <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'设置与安全':'Settings & Security'}</h1>
               <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'账户、安全、隐私与绑定等设置已在「账户与安全」中统一管理。':'Account, security, privacy, and linking controls are managed in Account & Security.'}</p>
               <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
-                <button onClick={() => setIsSecurityModalOpen(true)} className="px-4 py-2.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs tracking-[0.06em] cursor-pointer">{lang==='zh'?'账户与安全':'Account & Security'}</button>
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] text-xs tracking-[0.06em] hover:bg-black/[0.03] cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
+                <button onClick={() => setIsSecurityModalOpen(true)} className="liquid-glass-cta rounded-full px-5 py-2.5 text-xs font-medium tracking-[0.06em] cursor-pointer">{lang==='zh'?'账户与安全':'Account & Security'}</button>
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="liquid-glass-pill rounded-full px-5 py-2.5 text-xs tracking-[0.06em] text-[var(--ink-primary)] cursor-pointer">{lang==='zh'?'个人资料':'Profile'}</button>
               </div>
             </div>
           </div>
         )}
         {currentTab === 'profile' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
+            <div className="liquid-glass-panel max-w-lg w-full rounded-[26px] p-7 sm:p-9 space-y-5">
               <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'个人主页':'Profile'}</h1>
               <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'你的个人资料与位置坐标通过资料面板管理。':'Manage your profile and location from your profile sheet.'}</p>
               <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
-                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="px-4 py-2.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs tracking-[0.06em] cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
-                <button onClick={() => setIsOnboardingModalOpen(true)} className="px-4 py-2.5 border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] text-xs tracking-[0.06em] hover:bg-black/[0.03] cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
-                <button onClick={() => navigateToTab('settings')} className="px-4 py-2.5 border border-[var(--hairline-strong)] bg-transparent text-[var(--ink-primary)] text-xs tracking-[0.06em] hover:bg-black/[0.03] cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
+                <button onClick={() => { if (currentUser) setProfileModalUser(currentUser); }} className="liquid-glass-cta rounded-full px-5 py-2.5 text-xs font-medium tracking-[0.06em] cursor-pointer">{lang==='zh'?'打开个人资料':'Open profile'}</button>
+                <button onClick={() => setIsOnboardingModalOpen(true)} className="liquid-glass-pill rounded-full px-5 py-2.5 text-xs tracking-[0.06em] text-[var(--ink-primary)] cursor-pointer">{lang==='zh'?'编辑个人坐标':'Edit location'}</button>
+                <button onClick={() => navigateToTab('settings')} className="liquid-glass-pill rounded-full px-5 py-2.5 text-xs tracking-[0.06em] text-[var(--ink-primary)] cursor-pointer">{lang==='zh'?'设置':'Settings'}</button>
               </div>
             </div>
           </div>
         )}
         {currentTab === 'call' && (
           <div className={`min-h-[100dvh] pt-[calc(var(--one-topbar-h)+var(--one-safe-top))] pb-[calc(5.75rem+var(--one-safe-bottom))] lg:pb-[var(--one-safe-bottom)] flex items-center justify-center px-4 ${pageEnterClass}`}>
-            <div className="max-w-lg w-full border border-[var(--hairline-strong)] bg-[var(--bg-paper)] p-7 sm:p-9 space-y-5">
+            <div className="liquid-glass-panel max-w-lg w-full rounded-[26px] p-7 sm:p-9 space-y-5">
               <h1 className="atelier-serif-zh text-2xl font-normal text-[var(--ink-primary)]">{lang==='zh'?'通话':'Calls'}</h1>
               <p className="text-sm text-[var(--ink-stone)] leading-relaxed">{lang==='zh'?'你可以在通讯中心发起高清语音与视频通话，通话过程中不退出当前阅读或浏览页面。':'Start HD voice or video calls from Communications without leaving your current page.'}</p>
               <div className="flex flex-wrap gap-3 pt-2 border-t border-[var(--hairline)]">
-                <button onClick={() => navigateToTab('chat')} className="px-4 py-2.5 bg-[var(--ink-primary)] text-[var(--bg-paper)] text-xs tracking-[0.06em] cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
+                <button onClick={() => navigateToTab('chat')} className="liquid-glass-cta rounded-full px-5 py-2.5 text-xs font-medium tracking-[0.06em] cursor-pointer">{lang==='zh'?'打开通讯中心':'Open Communications'}</button>
               </div>
             </div>
           </div>
@@ -1880,10 +1867,6 @@ export default function App() {
           onOpenMusic={() => navigateToTab('globe')}
         />
       )}
-      {/* J.A.R.V.I.S. 贾维斯 · 全站后台意识守护进程（保持跨页与阅读器内常驻不掉线） */}
-      <Suspense fallback={null}>
-        <OneJarvisHud lang={lang} activeTab={currentTab} user={currentUser} />
-      </Suspense>
       {/* Interactions 36 · 08 Toast 轻提示宿主（主界面） */}
       <OneToastHost />
       <SwUpdatePrompt lang={lang} />
