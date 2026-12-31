@@ -103,7 +103,8 @@ function makeParagraph(segment: SovereignCaptionItem): SemanticParagraph {
 /**
  * Joins ASR segments by speaker and explicit discourse changes, never by elapsed pause.
  * Raw segment identities remain attached to every paragraph for playback, bookmarks and
- * exact timestamp navigation. Partial updates replace the same segment run in place.
+ * exact timestamp navigation. Revisions locate their original paragraph across the whole
+ * timeline, so a late update cannot be appended to whichever speaker spoke most recently.
  */
 export function stitchSemanticParagraphs(
   items: SovereignCaptionItem[],
@@ -116,19 +117,20 @@ export function stitchSemanticParagraphs(
 
   const paragraphs: SemanticParagraph[] = [];
   for (const item of ordered) {
-    const last = paragraphs[paragraphs.length - 1];
-    const existingIndex = last?.segmentIds.indexOf(item.id) ?? -1;
-    if (last && existingIndex >= 0) {
+    const existingParagraph = paragraphs.find((paragraph) => paragraph.segmentIds.includes(item.id));
+    const existingIndex = existingParagraph?.segmentIds.indexOf(item.id) ?? -1;
+    if (existingParagraph && existingIndex >= 0) {
       const sourceRun = makeRun(item);
       const translationRun = { ...sourceRun, text: String(item.translatedText || '') };
-      last.sourceRuns[existingIndex] = sourceRun;
-      last.translationRuns[existingIndex] = translationRun;
-      last.endMs = Math.max(last.endMs, item.endMs);
-      last.isLive = last.sourceRuns.some((run) => run.partial);
-      last.bookmarkKind = item.bookmarkKind || last.bookmarkKind;
+      existingParagraph.sourceRuns[existingIndex] = sourceRun;
+      existingParagraph.translationRuns[existingIndex] = translationRun;
+      existingParagraph.endMs = Math.max(existingParagraph.endMs, item.endMs);
+      existingParagraph.isLive = existingParagraph.sourceRuns.some((run) => run.partial);
+      existingParagraph.bookmarkKind = item.bookmarkKind || existingParagraph.bookmarkKind;
       continue;
     }
 
+    const last = paragraphs[paragraphs.length - 1];
     if (!last || !canStitch(last, item)) {
       paragraphs.push(makeParagraph(item));
       continue;
