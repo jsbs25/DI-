@@ -45,6 +45,8 @@ import {
   stripNegatedYoutubeInstructions,
 } from './jarvisIncrementalVoice.ts';
 import { closeRuntimeDb } from '../agentRuntime/runtimeDb.ts';
+import { OneSovereignKernel } from '../sovereignCore/kernel.ts';
+import { createJarvisSovereignBridge } from './sovereignJarvisBridge.ts';
 import {
   attachJarvisDesktopRelayWs,
   deriveUserBridgeToken,
@@ -714,5 +716,196 @@ describe('Jarvis native Mac pointer and Apple Screen Sharing regression', () => 
     assert.ok(bridge.includes('screen\\s*sharing'));
     assert.ok(consoleSource.includes("cmd: '打开苹果屏幕共享'"));
     assert.ok(consoleSource.includes('Apple Screen Sharing'));
+  });
+});
+
+
+describe('ONE Agent OS: Jarvis lifecycle convergence into Sovereign Core', () => {
+  function fixture(id: string, userId: string) {
+    const kernel = new OneSovereignKernel({
+      dbPath: ':memory:',
+      includeLegacyMemoryBridge: false,
+      hydrateOneAiModels: false,
+    });
+    const snapshot = {
+      id,
+      userId,
+      goal: 'Open Notes and create a short draft',
+      contract: {
+        id: `contract_${id}`,
+        intentCategory: 'general_computer_use',
+        riskTier: 'safe_ui',
+        maxSteps: 5,
+        postConditions: [{ id: 'app_open', kind: 'app_opened', required: true }],
+      },
+    };
+    const bridge = createJarvisSovereignBridge({
+      getEventBus: () => kernel.eventBus,
+      getHeart: () => kernel.heart,
+      getTask: (taskId) => taskId === id ? snapshot : null,
+    });
+    const task = () => kernel.eventBus.listTasksForOwner(userId, { limit: 10 }).find((row) => row.idempotencyKey === `jarvis-computer-use:${id}`);
+    return { kernel, bridge, task };
+  }
+
+  it('mirrors durable actions but refuses to mark an unverified Jarvis result completed', () => {
+    const { kernel, bridge, task } = fixture('jarvis_unverified_case', 'owner_unverified');
+    try {
+      bridge({ type: 'task_started', taskId: 'jarvis_unverified_case', seq: 1 });
+      bridge({
+        type: 'action',
+        taskId: 'jarvis_unverified_case',
+        seq: 2,
+        step: 1,
+        action: 'open_app',
+        ok: true,
+        verified: false,
+        summary: 'App launch returned successfully but no independent read-back was available.',
+      });
+      // Replay of the same durable source sequence must not duplicate an event.
+      bridge({
+        type: 'action',
+        taskId: 'jarvis_unverified_case',
+        seq: 2,
+        step: 1,
+        action: 'open_app',
+        ok: true,
+        verified: false,
+        summary: 'App launch returned successfully but no independent read-back was available.',
+      });
+      bridge({
+        type: 'done',
+        taskId: 'jarvis_unverified_case',
+        seq: 3,
+        ok: true,
+        verified: false,
+        terminalStatus: 'completed_unverified',
+        summary: 'Planner stopped, but the objective was not independently verified.',
+      });
+
+      const mirror = task();
+      assert.ok(mirror);
+      assert.equal(mirror.status, 'failed');
+      const events = kernel.eventBus.getTaskEvents(mirror.taskId);
+      assert.equal(events.filter((event) => event.type === 'ToolExecuted').length, 1);
+      assert.equal(events.some((event) => event.type === 'TaskCompleted'), false);
+      assert.equal(events.some((event) => event.type === 'TaskFailed'), true);
+    } finally {
+      kernel.db.close();
+    }
+  });
+
+  it('marks a task completed only when the Jarvis task contract returns a verified terminal receipt', () => {
+    const { kernel, bridge, task } = fixture('jarvis_verified_case', 'owner_verified');
+    try {
+      bridge({ type: 'task_started', taskId: 'jarvis_verified_case', seq: 1 });
+      assert.equal(
+        kernel.heart.getSnapshot().organs.find((organ) => organ.id === 'jarvis_computer_use')?.status,
+        'ready',
+      );
+      bridge({
+        type: 'action',
+        taskId: 'jarvis_verified_case',
+        seq: 2,
+        step: 1,
+        action: 'open_app',
+        ok: true,
+        verified: true,
+        summary: 'Observed the Notes window after launch.',
+      });
+      bridge({
+        type: 'done',
+        taskId: 'jarvis_verified_case',
+        seq: 3,
+        ok: true,
+        verified: true,
+        terminalStatus: 'completed_verified',
+        summary: 'The Notes window was observed and the task contract passed.',
+      });
+
+      const mirror = task();
+      assert.ok(mirror);
+      assert.equal(mirror.status, 'completed');
+      const events = kernel.eventBus.getTaskEvents(mirror.taskId);
+      assert.equal(events.some((event) => event.type === 'EvidenceCollected'), true);
+      assert.equal(events.some((event) => event.type === 'ResultVerified'), true);
+      assert.equal(events.some((event) => event.type === 'TaskCompleted'), true);
+      assert.equal(
+        kernel.heart.getSnapshot().organs.find((organ) => organ.id === 'jarvis_computer_use')?.status,
+        'standby',
+      );
+    } finally {
+      kernel.db.close();
+    }
+  });
+
+  it('keeps a central pulse and degrades the whole body when a critical organ is offline', () => {
+    const { kernel } = fixture('jarvis_heart_health', 'owner_heart');
+    try {
+      assert.equal(kernel.heart.pulse(), 'degraded', 'unintegrated non-critical organs must be visible, not counted as healthy');
+      const initial = kernel.heart.getSnapshot();
+      assert.ok(initial.pulseCount >= 1);
+      assert.ok(initial.organs.some((organ) => organ.id === 'security_governance' && organ.status === 'ready'));
+      assert.ok(initial.organs.some((organ) => organ.id === 'eyes_screen_observation' && organ.status === 'standby'));
+      assert.ok(initial.organs.some((organ) => organ.id === 'knees_joints_adapters' && organ.status === 'not_integrated'));
+      assert.ok(initial.organs.some((organ) => organ.id === 'gut_ingestion' && organ.status === 'degraded'));
+      assert.ok(initial.organCounts.not_integrated >= 3);
+
+      kernel.heart.registerOrgan({
+        id: 'test_critical_organ',
+        name: 'Injected Critical Organ Failure',
+        system: 'test',
+        critical: true,
+        initialStatus: 'offline',
+      });
+      assert.equal(kernel.heart.pulse(), 'critical');
+      assert.equal(kernel.heart.getSnapshot().status, 'critical');
+    } finally {
+      kernel.db.close();
+    }
+  });
+
+  it('tracks explicit approval pauses and cross-session recovery without executing actions itself', () => {
+    const { kernel, bridge, task } = fixture('jarvis_recovery_case', 'owner_recovery');
+    try {
+      bridge({ type: 'task_started', taskId: 'jarvis_recovery_case', seq: 1 });
+      bridge({
+        type: 'confirm_required',
+        taskId: 'jarvis_recovery_case',
+        seq: 2,
+        confirmPayload: {
+          step: 2,
+          action: 'type_text',
+          reason: 'The current UI action requires explicit approval.',
+          riskTier: 'medium',
+        },
+      });
+      assert.equal(task()?.status, 'waiting_approval');
+
+      bridge({
+        type: 'progress',
+        taskId: 'jarvis_recovery_case',
+        seq: 3,
+        text: '已收到您的授权确认，继续执行。',
+      });
+      assert.equal(task()?.status, 'running');
+
+      const mirror = task();
+      assert.ok(mirror);
+      kernel.eventBus.transitionTask(mirror.taskId, 'paused', { lastError: 'Simulated network interruption.' });
+      bridge({
+        type: 'progress',
+        taskId: 'jarvis_recovery_case',
+        seq: 4,
+        text: '正在从第 2 步断点续跑…',
+      });
+      assert.equal(task()?.status, 'running');
+      assert.equal(
+        kernel.eventBus.getTaskEvents(mirror.taskId).some((event) => event.type === 'RecoveryStarted'),
+        true,
+      );
+    } finally {
+      kernel.db.close();
+    }
   });
 });
