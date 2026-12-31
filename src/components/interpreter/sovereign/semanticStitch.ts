@@ -103,32 +103,45 @@ function makeParagraph(segment: SovereignCaptionItem): SemanticParagraph {
 /**
  * Joins ASR segments by speaker and explicit discourse changes, never by elapsed pause.
  * Raw segment identities remain attached to every paragraph for playback, bookmarks and
- * exact timestamp navigation. Partial updates replace the same segment run in place.
+ * exact timestamp navigation. Revisions replace their original run even after later
+ * speakers have started; stale partials cannot overwrite finalized text.
  */
 export function stitchSemanticParagraphs(
   items: SovereignCaptionItem[],
 ): SemanticParagraph[] {
   const ordered = [...items].sort((a, b) => {
     if (a.startMs !== b.startMs) return a.startMs - b.startMs;
-    if (a.status !== b.status) return a.status === 'finalized' ? -1 : 1;
+    if (a.status !== b.status) return a.status === 'partial' ? -1 : 1;
     return a.id.localeCompare(b.id);
   });
 
   const paragraphs: SemanticParagraph[] = [];
   for (const item of ordered) {
-    const last = paragraphs[paragraphs.length - 1];
-    const existingIndex = last?.segmentIds.indexOf(item.id) ?? -1;
-    if (last && existingIndex >= 0) {
+    // Segment identity is global to the assembled stream, not just the last speaker.
+    // A delayed correction must update the paragraph that originally owned the segment.
+    let owner: SemanticParagraph | undefined;
+    let existingIndex = -1;
+    for (const paragraph of paragraphs) {
+      const index = paragraph.segmentIds.indexOf(item.id);
+      if (index >= 0) {
+        owner = paragraph;
+        existingIndex = index;
+        break;
+      }
+    }
+
+    if (owner && existingIndex >= 0) {
       const sourceRun = makeRun(item);
       const translationRun = { ...sourceRun, text: String(item.translatedText || '') };
-      last.sourceRuns[existingIndex] = sourceRun;
-      last.translationRuns[existingIndex] = translationRun;
-      last.endMs = Math.max(last.endMs, item.endMs);
-      last.isLive = last.sourceRuns.some((run) => run.partial);
-      last.bookmarkKind = item.bookmarkKind || last.bookmarkKind;
+      owner.sourceRuns[existingIndex] = sourceRun;
+      owner.translationRuns[existingIndex] = translationRun;
+      owner.endMs = Math.max(owner.endMs, item.endMs);
+      owner.isLive = owner.sourceRuns.some((run) => run.partial);
+      owner.bookmarkKind = item.bookmarkKind || owner.bookmarkKind;
       continue;
     }
 
+    const last = paragraphs[paragraphs.length - 1];
     if (!last || !canStitch(last, item)) {
       paragraphs.push(makeParagraph(item));
       continue;
